@@ -1,0 +1,55 @@
+-- BlunderChess M0 — canonical position store.
+--
+-- Targets SQLite for local development (stdlib, no server). The shapes here
+-- map 1:1 onto Postgres; when M3 adds vector search the only real changes are:
+--   * TEXT timestamps          -> timestamptz
+--   * positions.embedding      -> vector(768) with pgvector + HNSW index
+--   * INTEGER PRIMARY KEY      -> the same columns stay, just typed.
+--
+-- Everything joins on `positions.key` — the normalised FEN. That single key is
+-- what lets the product answer "show me every time I have been in this
+-- structure", which is the query the whole training product rests on.
+
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS games (
+    id            TEXT PRIMARY KEY,   -- stable hash of headers + movetext
+    event         TEXT,
+    site          TEXT,
+    played_on     TEXT,
+    round         TEXT,
+    white         TEXT,
+    black         TEXT,
+    result        TEXT,
+    white_elo     INTEGER,
+    black_elo     INTEGER,
+    time_control  TEXT,
+    eco           TEXT,
+    pgn           TEXT NOT NULL,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- One row per distinct position ever seen. No clocks in the key: the same
+-- structure reached by a different move order must collapse to one row.
+CREATE TABLE IF NOT EXISTS positions (
+    key           TEXT PRIMARY KEY,   -- "board side castling en_passant"
+    fen           TEXT NOT NULL,      -- full FEN including clocks
+    piece_count   INTEGER NOT NULL,
+    phase         TEXT NOT NULL CHECK (phase IN ('opening', 'middlegame', 'endgame'))
+);
+
+-- One row per half-move actually played, pointing at the position it reached.
+CREATE TABLE IF NOT EXISTS plies (
+    game_id       TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    ply           INTEGER NOT NULL,   -- 1-based half-move index
+    move_no       INTEGER NOT NULL,   -- full-move number
+    side          TEXT NOT NULL CHECK (side IN ('w', 'b')),
+    san           TEXT NOT NULL,
+    uci           TEXT NOT NULL,
+    position_key  TEXT NOT NULL REFERENCES positions(key),
+    PRIMARY KEY (game_id, ply)
+);
+
+CREATE INDEX IF NOT EXISTS idx_plies_position ON plies(position_key);
+CREATE INDEX IF NOT EXISTS idx_plies_uci      ON plies(uci);
+CREATE INDEX IF NOT EXISTS idx_games_played   ON games(played_on);

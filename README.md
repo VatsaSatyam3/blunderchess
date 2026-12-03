@@ -1,0 +1,110 @@
+# BlunderChess
+
+> **Forge your way out of blunders.**
+
+An AI-powered chess training system that turns your own blunders into drills. The
+engine is the oracle; the AI is the interface.
+
+**Status:** M0 — data spine.
+
+## Why this exists
+
+Basic RAG finds text that is *semantically similar* to a query, not text that
+answers it. Chess makes that failure visible: "what was revenue last quarter?"
+returns revenue *strategy* when the number lives in a chunk that says
+"$47.2M in Q3 earnings". BlunderChess fixes it with hybrid retrieval, reranking
+and a verification gate, applied to a real player's real mistakes.
+
+## The rule
+
+**No language model computes chess.** Every move claim is checked against
+Stockfish and `python-chess` before it reaches a user. The LLM proposes; the
+deterministic core disposes.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph Ingest["Ingestion"]
+        PGN["PGNs / Lichess + Chess.com"]
+        PUZ["Puzzle DB"]
+        THEORY["Blunder / opening / endgame content"]
+    end
+    subgraph Core["Deterministic core — no LLM"]
+        POS[("Position store")]
+        SF["Stockfish"]
+        TB["Tablebases"]
+        MAIA["Maia rating bands"]
+        PM["Blunder + style model"]
+    end
+    subgraph Tools["MCP server"]
+        T["analyze · find_blunder · build_drill"]
+    end
+    subgraph Orch["Orchestration"]
+        AG["Agent loop"]
+        MEM["Memory"]
+    end
+    subgraph Gen["Generation"]
+        LLM["LLM"]
+        V{"Verification gate"}
+    end
+    WEB["Web app"]
+
+    PGN --> POS
+    PUZ --> POS
+    THEORY --> POS
+    POS --> SF
+    POS --> TB
+    POS --> MAIA
+    POS --> PM
+    SF --> T
+    MAIA --> T
+    PM --> T
+    T --> AG
+    MEM --> AG
+    AG --> LLM --> V
+    V -->|pass| WEB
+    V -->|fail| LLM
+```
+
+## Quick start
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+python3 scripts/init_db.py
+python3 scripts/ingest_pgn.py data/pgn/sample.pgn
+python3 -m unittest discover tests -v
+```
+
+## Data model (M0)
+
+```text
+games      one row per game        id, headers, pgn
+positions  one row per structure   key = normalised FEN, phase
+plies      one row per half-move   game_id, ply, san, uci, position_key
+```
+
+`positions.key` drops the move clocks, so transpositions collapse to a single
+row. That is the key that later answers *"show me every time I have been in this
+structure."*
+
+## Roadmap
+
+| Milestone | Goal |
+|---|---|
+| **M0** | Data spine — ingest games, canonical position store |
+| M1 | Engine service — Stockfish + cache |
+| M2 | Blunder review v1 — verified report |
+| M3 | Blunder RAG — hybrid search + reranking + evals |
+| M4 | Player model — blunder taxonomy + style |
+| M5 | Training agent + MCP server |
+| M6 | Web app, deploy, eval dashboard |
+
+## Notes
+
+- SQLite for local development. The schema is written to map onto Postgres +
+  pgvector at M3; the swap point is `src/blunderchess/db.py`.
+- `data/pgn/*.pgn` is gitignored — your games stay on your machine.

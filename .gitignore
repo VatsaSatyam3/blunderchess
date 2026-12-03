@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local data — never commit your games or the database
+data/*.db
+data/*.db-journal
+data/pgn/*.pgn
+!data/pgn/sample.pgn
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

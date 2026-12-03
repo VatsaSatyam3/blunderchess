@@ -1,0 +1,13 @@
+[Event "Sample: Ruy Lopez"]
+[Site "https://example.org/sample"]
+[Date "2026.01.01"]
+[Round "1"]
+[White "Sample White"]
+[Black "Sample Black"]
+[Result "*"]
+[WhiteElo "1500"]
+[BlackElo "1520"]
+[TimeControl "600+5"]
+[ECO "C70"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 *

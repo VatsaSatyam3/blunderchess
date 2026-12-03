@@ -1,0 +1,114 @@
+# BlunderChess — Project Plan
+
+> **Forge your way out of blunders.**
+
+## Concept
+
+A personal AI-powered chess training system. Your own blunders become the
+training material. The deterministic core (Stockfish, Maia, tablebases, blunder
+and style model) is authoritative; the LLM only proposes, and a verification
+gate filters every claim.
+
+## Wedge
+
+Basic RAG retrieves semantically similar chunks, not answers. BlunderChess adds
+hybrid search, reranking and verified generation, applied to one player's real
+mistakes — something a generic chess site cannot do without their games.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph Ingest["Ingestion"]
+        PGN["PGNs / Lichess + Chess.com"]
+        PUZ["Puzzle DB"]
+        THEORY["Blunder / opening / endgame content"]
+    end
+    subgraph Core["Deterministic core — no LLM"]
+        POS[("Position store")]
+        SF["Stockfish"]
+        TB["Tablebases"]
+        MAIA["Maia rating bands"]
+        PM["Blunder + style model"]
+    end
+    subgraph Tools["MCP server — typed tools"]
+        T["analyze_position · find_blunder · build_drill"]
+    end
+    subgraph Orch["Orchestration"]
+        AG["Agent loop / planner"]
+        MEM["Memory + session state"]
+    end
+    subgraph Gen["Generation"]
+        LLM["LLM"]
+        V{"Verification gate"}
+    end
+    WEB["BlunderChess web app"]
+
+    PGN --> POS
+    PUZ --> POS
+    THEORY --> POS
+    POS --> SF
+    POS --> TB
+    POS --> MAIA
+    POS --> PM
+    SF --> T
+    MAIA --> T
+    PM --> T
+    T --> AG
+    MEM --> AG
+    AG --> LLM --> V
+    V -->|pass| WEB
+    V -->|fail| LLM
+```
+
+## Build plan
+
+| Milestone | Build | Definition of done |
+|---|---|---|
+| **M0** | Data spine | Ingest PGNs, canonical position store, "all my blunders in this structure" is queryable |
+| M1 | Engine service | Stockfish wrapper + cloud-eval fallback + cache; FEN to top-5 evals under 2s, cached |
+| M2 | Blunder review v1 | PGN in, verified report out; you learn something from your last tournament game |
+| M3 | Blunder RAG | Hybrid search + reranking + eval set; recall@10 above 0.85 |
+| M4 | Player model | Blunder taxonomy and style model; it names your top 3 weaknesses and you agree |
+| M5 | Training agent + MCP | "Turn that blunder into a drill" end to end; tools callable from OpenCode |
+| M6 | Web app + deploy | Someone other than you can use it |
+
+## Curriculum mapping
+
+| Concept | Lessons |
+|---|---|
+| Embeddings, vector search | 11·04, 5·* |
+| Chunking, advanced RAG | 11·07, 5·23 |
+| Structured outputs | 11·03, 13·04 |
+| Tools and function calling | 11·09, 13·01–05 |
+| MCP server | 13·06–10 |
+| MCP security | 13·15–16 |
+| Agent loop | 14·01 |
+| Agent memory | 14·07–09 |
+| Evals | 11·10, 14·30 |
+| Observability | 13·20, 14·23–24 |
+| Caching and cost | 11·11, 17·14 |
+| Fine-tuning (optional) | 11·08 |
+| Deployment | 17 |
+
+## Eval plan
+
+1. **Retrieval** — 50 hand-built questions, recall@k and MRR.
+2. **Verification** — share of LLM claims that pass the gate.
+3. **Chess quality** — recommended move in the engine's top 3; evals within tolerance.
+4. **Personalization** — A/B generic vs personalised advice on your own games.
+
+The golden set — 20 of your own games, annotated by hand — is the
+highest-leverage artefact in the project.
+
+## Decisions log
+
+| Decision | Choice | Why |
+|---|---|---|
+| Name | BlunderChess | Blunder + chess in one word, domain family available |
+| Storage | SQLite now, Postgres + pgvector at M3 | No local Postgres or Docker daemon; M0 is DB-agnostic |
+| Engine authority | Stockfish is the oracle | Removes hallucinated moves entirely |
+
+## Current phase
+
+M0 — data spine. Schema, ingestion and tests landed.
