@@ -53,3 +53,24 @@ CREATE TABLE IF NOT EXISTS plies (
 CREATE INDEX IF NOT EXISTS idx_plies_position ON plies(position_key);
 CREATE INDEX IF NOT EXISTS idx_plies_uci      ON plies(uci);
 CREATE INDEX IF NOT EXISTS idx_games_played   ON games(played_on);
+
+-- M1: engine evaluations, cached so a position is analysed once.
+--
+-- Scores are stored from the side-to-move point of view, which is what engines
+-- report natively. The cost of a move is therefore:
+--     cost = score_before + score_after      (after is from the opponent's view)
+-- A positive cost means the mover lost ground.
+CREATE TABLE IF NOT EXISTS eval_lines (
+    position_key  TEXT NOT NULL REFERENCES positions(key),
+    depth         INTEGER NOT NULL,
+    rank          INTEGER NOT NULL,   -- 1 = best move
+    uci           TEXT NOT NULL,
+    score_cp      INTEGER,            -- centipawns, null when it is mate
+    mate_in       INTEGER,            -- plies/2 to mate, null otherwise
+    engine        TEXT NOT NULL,      -- 'stockfish' or 'lichess-cloud'
+    created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (position_key, depth, rank)
+);
+
+CREATE INDEX IF NOT EXISTS idx_eval_position ON eval_lines(position_key);
+

@@ -111,4 +111,8 @@ highest-leverage artefact in the project.
 
 ## Current phase
 
-M0 — data spine. Schema, ingestion and tests landed.
+M0 complete: schema, ingestion, 767 games, 15 tests.
+
+M1 complete: `engine.py` caches Stockfish 19 analyses in `eval_lines`, falls
+back to Lichess cloud eval when no binary is present. Cold depth-16 run takes
+2.1s, cached run 0.14s. 26 tests total.
