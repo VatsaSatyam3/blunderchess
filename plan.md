@@ -116,3 +116,8 @@ M0 complete: schema, ingestion, 767 games, 15 tests.
 M1 complete: `engine.py` caches Stockfish 19 analyses in `eval_lines`, falls
 back to Lichess cloud eval when no binary is present. Cold depth-16 run takes
 2.1s, cached run 0.14s. 26 tests total.
+
+M2 in progress: `blunders.py` replays a stored game, computes
+`cost = score_before + score_after` at every ply, and classifies the loss as
+inaccuracy (50+), mistake (150+) or blunder (300+). One game at depth 12 takes
+about 17s. 43 tests total.

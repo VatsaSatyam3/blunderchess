@@ -5,7 +5,7 @@
 An AI-powered chess training system that turns your own blunders into drills. The
 engine is the oracle; the AI is the interface.
 
-**Status:** M1 — engine service.
+**Status:** M2 — blunder review.
 
 ## Why this exists
 

@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Review one stored game and rank its mistakes."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from blunderchess.blunders import analyse_game, save  # noqa: E402
+from blunderchess.db import DEFAULT_DB, init_db  # noqa: E402
+
+
+def _move_label(move_no: int, side: str) -> str:
+    return f"{move_no}. " if side == "w" else f"{move_no}..."
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--db", default=str(DEFAULT_DB))
+    parser.add_argument("--game-id", help="game to review")
+    parser.add_argument("--list", action="store_true", help="list games and exit")
+    parser.add_argument("--depth", type=int, default=12)
+    parser.add_argument("--top", type=int, default=8)
+    parser.add_argument("--mine", help="only report moves by this username")
+    parser.add_argument("--save", action="store_true", help="write rows to the blunders table")
+    args = parser.parse_args()
+
+    conn = init_db(args.db)
+
+    if args.list:
+        rows = conn.execute(
+            "SELECT id, white, black, result, played_on FROM games ORDER BY played_on DESC LIMIT 20"
+        ).fetchall()
+        for row in rows:
+            print(f"{row['id']}  {row['white']} vs {row['black']}  {row['result']}  {row['played_on']}")
+        conn.close()
+        return 0
+
+    if args.game_id:
+        game_id = args.game_id
+    else:
+        row = conn.execute("SELECT id FROM games ORDER BY played_on DESC LIMIT 1").fetchone()
+        if row is None:
+            print("no games in the store")
+            return 1
+        game_id = row["id"]
+
+    info = conn.execute(
+        "SELECT white, black, result, played_on, pgn FROM games WHERE id = ?", (game_id,)
+    ).fetchone()
+    if info is None:
+        print(f"no game with id {game_id}")
+        return 1
+
+    plies = info["pgn"].count(".")
+    print(f"Game   {info['white']} vs {info['black']}  {info['result']}  {info['played_on']}")
+    print(f"Depth  {args.depth}")
+
+    mistakes = analyse_game(conn, game_id, depth=args.depth)
+    if args.mine:
+        mine_side = None
+        if info["white"].lower() == args.mine.lower():
+            mine_side = "w"
+        elif info["black"].lower() == args.mine.lower():
+            mine_side = "b"
+        if mine_side is None:
+            print(f"{args.mine} did not play this game")
+            return 1
+        mistakes = [m for m in mistakes if m.side == mine_side]
+
+    if args.save:
+        save(conn, game_id, mistakes)
+
+    counts = {"blunder": 0, "mistake": 0, "inaccuracy": 0}
+    for mistake in mistakes:
+        counts[mistake.kind] += 1
+
+    print(f"Found  {counts['blunder']} blunders, {counts['mistake']} mistakes, "
+          f"{counts['inaccuracy']} inaccuracies")
+    print()
+
+    worst = sorted(mistakes, key=lambda m: m.cost, reverse=True)[: args.top]
+    if not worst:
+        print("  nothing above the inaccuracy threshold")
+    for mistake in worst:
+        label = _move_label(mistake.move_no, mistake.side)
+        best = mistake.best_uci or "?"
+        print(
+            f"  {label:<7} {mistake.san:<8} {mistake.kind:<11} "
+            f"cost {mistake.cost / 100:>5.2f}  best {best}"
+        )
+
+    conn.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

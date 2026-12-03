@@ -74,3 +74,24 @@ CREATE TABLE IF NOT EXISTS eval_lines (
 
 CREATE INDEX IF NOT EXISTS idx_eval_position ON eval_lines(position_key);
 
+-- M2: mistakes found by comparing the eval before a move with the eval after.
+--
+-- `cost` is the centipawn drop for the player who moved:
+--     cost = score_before + score_after
+-- because score_after is measured from the opponent's point of view.
+CREATE TABLE IF NOT EXISTS blunders (
+    game_id    TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    ply        INTEGER NOT NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('inaccuracy', 'mistake', 'blunder')),
+    cost       INTEGER NOT NULL,
+    san        TEXT NOT NULL,
+    uci        TEXT NOT NULL,
+    best_uci   TEXT,
+    phase      TEXT,
+    PRIMARY KEY (game_id, ply)
+);
+
+CREATE INDEX IF NOT EXISTS idx_blunders_kind ON blunders(kind);
+CREATE INDEX IF NOT EXISTS idx_blunders_game ON blunders(game_id);
+
+
