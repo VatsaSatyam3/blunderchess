@@ -79,6 +79,31 @@ python3 scripts/ingest_pgn.py data/pgn/sample.pgn
 python3 -m unittest discover tests -v
 ```
 
+## Getting your games
+
+**Chess.com** needs a `User-Agent` header — a bare `curl` gets a Cloudflare
+`403` page instead of data. It also returns JSON, not PGN, so the per-game
+`pgn` field has to be extracted:
+
+```bash
+python3 scripts/fetch_chesscom.py YOUR_USERNAME --months 3 --out data/pgn/chesscom.pgn
+python3 scripts/ingest_pgn.py data/pgn/chesscom.pgn
+```
+
+**Lichess** serves PGN directly and needs no key:
+
+```bash
+curl -o data/pgn/lichess.pgn \
+  "https://lichess.org/api/games/user/YOUR_USERNAME?max=200"
+python3 scripts/ingest_pgn.py data/pgn/lichess.pgn
+```
+
+Then check what landed:
+
+```bash
+python3 scripts/stats.py --user YOUR_USERNAME
+```
+
 ## Data model (M0)
 
 ```text
