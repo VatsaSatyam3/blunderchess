@@ -29,7 +29,7 @@ Every feature below is plumbing for that sentence.
 | F4 | Blunder review | "where did I go wrong in this game?" | **shipped** | M2 | — |
 | F5 | Upload a PGN and ask | "here's tonight's game, review it" | **shipped** | M2.5 | — |
 | F6 | Puzzles from your blunders | "give me puzzles from these mistakes" | planned | M5 | unique-solution check |
-| F7 | Semantic search over mistakes | "queen-side attacks I mishandled" | planned | M3 | embeddings + pgvector |
+| F7 | Semantic search over mistakes | "queen-side attacks I mishandled" | **in progress** | M3 | rerank + labelled eval |
 | F8 | Weakness report | "what are my top 3 weaknesses?" | planned | M4 | blunder taxonomy |
 | F9 | Drill loop / MCP server | "turn that blunder into a drill" | planned | M5 | MCP tools |
 | F10 | Web app | "let a friend try it" | planned | M6 | deploy |

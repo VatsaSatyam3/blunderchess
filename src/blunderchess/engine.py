@@ -139,17 +139,27 @@ def analyse_local(
     depth: int = DEFAULT_DEPTH,
     multipv: int = DEFAULT_MULTIPV,
     engine_path: str | None = None,
+    handle: chess.engine.SimpleEngine | None = None,
 ) -> Analysis:
-    """Run Stockfish on one position."""
-    path = engine_path or find_engine()
-    if path is None:
-        raise FileNotFoundError("no stockfish binary on PATH")
+    """Run Stockfish on one position.
 
+    Pass `handle` to reuse an already running engine. Starting a process per
+    position dominates the cost of reviewing a whole game.
+    """
     board = chess.Board(fen)
-    with chess.engine.SimpleEngine.popen_uci(path) as engine:
-        infos = engine.analyse(
+
+    if handle is not None:
+        infos = handle.analyse(
             board, chess.engine.Limit(depth=depth), multipv=multipv
         )
+    else:
+        path = engine_path or find_engine()
+        if path is None:
+            raise FileNotFoundError("no stockfish binary on PATH")
+        with chess.engine.SimpleEngine.popen_uci(path) as engine:
+            infos = engine.analyse(
+                board, chess.engine.Limit(depth=depth), multipv=multipv
+            )
 
     if isinstance(infos, dict):  # multipv=1 returns a single dict
         infos = [infos]
@@ -225,6 +235,7 @@ def analyse(
     depth: int = DEFAULT_DEPTH,
     multipv: int = DEFAULT_MULTIPV,
     engine_path: str | None = None,
+    handle: chess.engine.SimpleEngine | None = None,
 ) -> Analysis:
     """Cache-first analysis: stored result, else Stockfish, else Lichess cloud."""
     board = chess.Board(fen)
@@ -235,7 +246,7 @@ def analyse(
         return cached
 
     try:
-        analysis = analyse_local(fen, depth, multipv, engine_path)
+        analysis = analyse_local(fen, depth, multipv, engine_path, handle)
     except (FileNotFoundError, chess.engine.EngineError):
         analysis = analyse_cloud(fen, multipv)
 

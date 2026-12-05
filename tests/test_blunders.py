@@ -14,6 +14,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from blunderchess import blunders, engine  # noqa: E402
 from blunderchess.db import init_db  # noqa: E402
 
+import chess.engine  # noqa: E402
+
 SAMPLE = ROOT / "data" / "pgn" / "sample.pgn"
 
 
@@ -65,6 +67,17 @@ class TestClassify(unittest.TestCase):
         self.assertIsNone(blunders.classify(-200))
 
 
+class TestCostLabel(unittest.TestCase):
+    def test_normal_cost_reads_as_pawns(self):
+        self.assertEqual(blunders.cost_label(194), "1.94 pawns")
+
+    def test_mate_swing_is_not_a_pawn_count(self):
+        self.assertEqual(blunders.cost_label(9997), "a forced mate")
+
+    def test_large_but_mortal_cost_stays_pawns(self):
+        self.assertEqual(blunders.cost_label(4999), "49.99 pawns")
+
+
 @unittest.skipUnless(engine.find_engine(), "stockfish is not installed")
 class TestAnalyseGame(unittest.TestCase):
     def setUp(self):
@@ -98,6 +111,18 @@ class TestAnalyseGame(unittest.TestCase):
     def test_unknown_game_raises(self):
         with self.assertRaises(KeyError):
             blunders.analyse_game(self.conn, "does-not-exist", depth=6)
+
+    def test_reused_engine_handle_gives_the_same_answer(self):
+        path = engine.find_engine()
+        with chess.engine.SimpleEngine.popen_uci(path) as handle:
+            with_handle = blunders.analyse_game(
+                self.conn, self.game_id, depth=6, handle=handle
+            )
+        with_process = blunders.analyse_game(self.conn, self.game_id, depth=6)
+        self.assertEqual(
+            [(m.ply, m.uci, m.cost) for m in with_handle],
+            [(m.ply, m.uci, m.cost) for m in with_process],
+        )
 
 
 if __name__ == "__main__":

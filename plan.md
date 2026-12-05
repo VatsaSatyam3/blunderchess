@@ -107,7 +107,8 @@ highest-leverage artefact in the project.
 | Decision | Choice | Why |
 |---|---|---|
 | Name | BlunderChess | Blunder + chess in one word, domain family available |
-| Storage | SQLite now, Postgres + pgvector at M3 | No local Postgres or Docker daemon; M0 is DB-agnostic |
+| Storage | SQLite now, Postgres + pgvector at deploy | No local Postgres or Docker daemon; M0 is DB-agnostic |
+| Vector store | SQLite FTS5 + float32 blobs + numpy | At this corpus size brute-force cosine wins; pgvector only pays off on a server. Same `search()` API either way |
 | Engine authority | Stockfish is the oracle | Removes hallucinated moves entirely |
 | Puzzles | Generate from *your* blunders, don't scrape a puzzle DB | Personal mistakes beat random tactics; uniqueness is engine-checked, not assumed |
 | Player bot | Hybrid: opening book + Maia rating band + matched error rate | A per-player neural clone needs 5k+ games; 767 overfits. Hybrid is honest and shippable |
@@ -130,3 +131,9 @@ Next: M3 — blunder RAG. The full feature list, including the puzzle factory
 
 F5 shipped early: `review_game.py --pgn <file>` ingests and reviews a PGN in one
 command, so a game no longer has to be imported before it can be analysed.
+
+M3 in progress: `batch_review.py` reuses one Stockfish process (7.5x faster,
+2.1s per game) and has assessed 50 games into 555 flagged moves.
+`index_blunders.py` renders each move as a document and indexes it with FTS5
+plus MiniLM embeddings; `search.py` fuses BM25 and cosine with reciprocal rank
+fusion. Reranking and the labelled eval set are next.

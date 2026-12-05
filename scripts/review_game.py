@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from blunderchess.blunders import analyse_game, save  # noqa: E402
+from blunderchess.blunders import analyse_game, cost_label, save  # noqa: E402
 from blunderchess.db import DEFAULT_DB, init_db  # noqa: E402
 from blunderchess.ingest import ingest_pgn  # noqa: E402
 
@@ -123,7 +123,7 @@ def main() -> int:
         best = mistake.best_uci or "?"
         print(
             f"  {label:<7} {mistake.san:<8} {mistake.kind:<11} "
-            f"cost {mistake.cost / 100:>5.2f}  best {best}"
+            f"cost {cost_label(mistake.cost):>14}  best {best}"
         )
 
     conn.close()

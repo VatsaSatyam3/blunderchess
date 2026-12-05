@@ -5,7 +5,7 @@
 An AI-powered chess training system that turns your own blunders into drills. The
 engine is the oracle; the AI is the interface.
 
-**Status:** M2 — blunder review. See [`FEATURES.md`](FEATURES.md) for the full
+**Status:** M3 — blunder retrieval. See [`FEATURES.md`](FEATURES.md) for the full
 feature list and what each one still needs.
 
 ## Why this exists
@@ -118,6 +118,23 @@ python3 scripts/review_game.py --pgn games/tuesday.pgn --mine YOUR_USERNAME
 
 `--save` writes the findings to the `blunders` table. `--depth` trades accuracy
 for time (default 12).
+
+## Search your blunders
+
+```bash
+# 50 most recent games, your moves only, one shared engine
+python3 scripts/batch_review.py --limit 50 --mine YOUR_USERNAME
+
+# build the index (FTS5 + embeddings)
+python3 scripts/index_blunders.py
+
+# hybrid search: BM25 + cosine, fused with reciprocal rank fusion
+python3 scripts/search.py "endgame blunders" --k 5
+```
+
+The corpus is one document per flagged move, with phase, opening, cost and the
+engine's preferred move. `--keyword-only` and `--vector-only` isolate each half
+so you can see what fusion actually buys.
 
 ## Data model (M0)
 

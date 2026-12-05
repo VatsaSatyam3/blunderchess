@@ -68,20 +68,35 @@ def classify(cost: int) -> str | None:
     return None
 
 
+def cost_label(cost: int) -> str:
+    """Human-readable cost. Mate swings are not '91 pawns'."""
+    if cost >= MATE // 2:
+        return "a forced mate"
+    return f"{cost / 100:.2f} pawns"
+
+
 def position_score(
-    conn: sqlite3.Connection, board: chess.Board, depth: int
+    conn: sqlite3.Connection,
+    board: chess.Board,
+    depth: int,
+    handle: chess.engine.SimpleEngine | None = None,
 ) -> int:
     """Score of a position from the side to move, handling terminal states."""
     if board.is_checkmate():
         return -MATE  # the side to move has been mated
     if board.is_stalemate() or board.is_insufficient_material():
         return 0
-    analysis = engine.analyse(conn, board.fen(), depth=depth, multipv=1)
+    analysis = engine.analyse(
+        conn, board.fen(), depth=depth, multipv=1, handle=handle
+    )
     return to_cp(analysis.best) if analysis.best else 0
 
 
 def analyse_game(
-    conn: sqlite3.Connection, game_id: str, depth: int = 12
+    conn: sqlite3.Connection,
+    game_id: str,
+    depth: int = 12,
+    handle: chess.engine.SimpleEngine | None = None,
 ) -> list[Mistake]:
     """Replay one stored game and return every move that lost ground."""
     row = conn.execute("SELECT pgn FROM games WHERE id = ?", (game_id,)).fetchone()
@@ -98,13 +113,15 @@ def analyse_game(
 
     for move in game.mainline_moves():
         ply += 1
-        before = engine.analyse(conn, board.fen(), depth=depth, multipv=1)
+        before = engine.analyse(
+            conn, board.fen(), depth=depth, multipv=1, handle=handle
+        )
         score_before = to_cp(before.best) if before.best else 0
         best_uci = before.best.uci if before.best else None
 
         san = board.san(move)
         board.push(move)
-        score_after = position_score(conn, board, depth)
+        score_after = position_score(conn, board, depth, handle)
 
         cost = measure(score_before, score_after)
         kind = classify(cost)

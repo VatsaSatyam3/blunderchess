@@ -94,4 +94,38 @@ CREATE TABLE IF NOT EXISTS blunders (
 CREATE INDEX IF NOT EXISTS idx_blunders_kind ON blunders(kind);
 CREATE INDEX IF NOT EXISTS idx_blunders_game ON blunders(game_id);
 
+-- M3: bookkeeping for batch review, so a long run can resume and report coverage.
+CREATE TABLE IF NOT EXISTS reviews (
+    game_id     TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    depth       INTEGER NOT NULL,
+    side        TEXT NOT NULL DEFAULT 'both',
+    mistakes    INTEGER NOT NULL DEFAULT 0,
+    reviewed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (game_id, depth, side)
+);
+
+-- M3: retrieval corpus. One document per flagged move, rendered as text.
+CREATE TABLE IF NOT EXISTS documents (
+    doc_id  TEXT PRIMARY KEY,
+    game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    ply     INTEGER NOT NULL,
+    text    TEXT NOT NULL,
+    fen     TEXT NOT NULL
+);
+
+-- Keyword half of hybrid search. Porter stemming so "blunder" finds "blunders".
+CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5(
+    doc_id UNINDEXED,
+    text,
+    tokenize = 'porter unicode61'
+);
+
+-- Dense half. Vectors are float32 blobs; brute-force cosine is instant at this size.
+CREATE TABLE IF NOT EXISTS embeddings (
+    doc_id TEXT PRIMARY KEY REFERENCES documents(doc_id) ON DELETE CASCADE,
+    model  TEXT NOT NULL,
+    dim    INTEGER NOT NULL,
+    vector BLOB NOT NULL
+);
+
 
