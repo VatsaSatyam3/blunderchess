@@ -11,16 +11,45 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from blunderchess.blunders import analyse_game, save  # noqa: E402
 from blunderchess.db import DEFAULT_DB, init_db  # noqa: E402
+from blunderchess.ingest import ingest_pgn  # noqa: E402
 
 
 def _move_label(move_no: int, side: str) -> str:
     return f"{move_no}. " if side == "w" else f"{move_no}..."
 
 
+def _ingest_file(conn, path: Path, number: int) -> str | None:
+    """Put a PGN file in the store and return the id of the game to review."""
+    if not path.exists():
+        print(f"no such file: {path}")
+        return None
+    try:
+        stats = ingest_pgn(path, conn)
+    except Exception as exc:  # malformed input must not leave half a game behind
+        conn.rollback()
+        print(f"could not read {path}: {exc}")
+        return None
+
+    if stats.skipped:
+        print(f"{path.name}: skipped {stats.skipped} invalid game(s)")
+    if not stats.ids:
+        print(f"no valid games in {path}")
+        return None
+    if not 1 <= number <= len(stats.ids):
+        print(f"{path.name} has {len(stats.ids)} game(s); --game must be 1..{len(stats.ids)}")
+        return None
+    if len(stats.ids) > 1:
+        print(f"{path.name}: {len(stats.ids)} games, reviewing game {number}")
+    return stats.ids[number - 1]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", default=str(DEFAULT_DB))
-    parser.add_argument("--game-id", help="game to review")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--game-id", help="game already in the store")
+    source.add_argument("--pgn", type=Path, help="PGN file to ingest and review")
+    parser.add_argument("--game", type=int, default=1, help="which game in --pgn (1-based)")
     parser.add_argument("--list", action="store_true", help="list games and exit")
     parser.add_argument("--depth", type=int, default=12)
     parser.add_argument("--top", type=int, default=8)
@@ -39,7 +68,12 @@ def main() -> int:
         conn.close()
         return 0
 
-    if args.game_id:
+    if args.pgn:
+        game_id = _ingest_file(conn, args.pgn, args.game)
+        if game_id is None:
+            conn.close()
+            return 1
+    elif args.game_id:
         game_id = args.game_id
     else:
         row = conn.execute("SELECT id FROM games ORDER BY played_on DESC LIMIT 1").fetchone()
@@ -55,7 +89,6 @@ def main() -> int:
         print(f"no game with id {game_id}")
         return 1
 
-    plies = info["pgn"].count(".")
     print(f"Game   {info['white']} vs {info['black']}  {info['result']}  {info['played_on']}")
     print(f"Depth  {args.depth}")
 

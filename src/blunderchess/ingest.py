@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import chess
@@ -70,6 +70,7 @@ class IngestStats:
     plies: int = 0
     positions: int = 0
     skipped: int = 0
+    ids: list[str] = field(default_factory=list)
 
 
 def ingest_pgn(path: Path | str, conn: sqlite3.Connection) -> IngestStats:
@@ -85,6 +86,7 @@ def ingest_pgn(path: Path | str, conn: sqlite3.Connection) -> IngestStats:
                 continue
             _store_game(game, conn, stats)
     conn.commit()
+    stats.ids = list(dict.fromkeys(stats.ids))
     return stats
 
 
@@ -92,6 +94,7 @@ def _store_game(
     game: chess.pgn.Game, conn: sqlite3.Connection, stats: IngestStats
 ) -> None:
     gid = game_id(game)
+    stats.ids.append(gid)
     if conn.execute("SELECT 1 FROM games WHERE id = ?", (gid,)).fetchone():
         stats.skipped += 1
         return

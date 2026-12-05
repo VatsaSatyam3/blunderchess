@@ -127,3 +127,6 @@ about 17s. 43 tests total.
 
 Next: M3 — blunder RAG. The full feature list, including the puzzle factory
 (M5) and the player replica bot (M7), lives in `FEATURES.md`.
+
+F5 shipped early: `review_game.py --pgn <file>` ingests and reviews a PGN in one
+command, so a game no longer has to be imported before it can be analysed.

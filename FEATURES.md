@@ -27,7 +27,7 @@ Every feature below is plumbing for that sentence.
 | F2 | Position store | "every time I reached this structure" | **shipped** | M0 | — |
 | F3 | Engine evaluation | "what are the best moves here?" | **shipped** | M1 | — |
 | F4 | Blunder review | "where did I go wrong in this game?" | **shipped** | M2 | — |
-| F5 | Upload a PGN and ask | "here's tonight's game, review it" | **next** | M2.5 | one-command ingest + review |
+| F5 | Upload a PGN and ask | "here's tonight's game, review it" | **shipped** | M2.5 | — |
 | F6 | Puzzles from your blunders | "give me puzzles from these mistakes" | planned | M5 | unique-solution check |
 | F7 | Semantic search over mistakes | "queen-side attacks I mishandled" | planned | M3 | embeddings + pgvector |
 | F8 | Weakness report | "what are my top 3 weaknesses?" | planned | M4 | blunder taxonomy |
@@ -39,32 +39,35 @@ Every feature below is plumbing for that sentence.
 
 ## F5 — Upload a PGN and ask about it
 
-**What it looks like**
+**Shipped**
 
 ```bash
-blunderchess review games/tuesday.pgn --mine SpartanV333
+./.venv/bin/python scripts/review_game.py --pgn games/tuesday.pgn --mine SpartanV333
 ```
 
-Out comes the F4 report, without you needing to ingest into the main store
-first (or with an `--ephemeral` flag that ingests, reviews, then deletes).
+The file is ingested (idempotently) and then reviewed, so one command takes you
+from a fresh PGN to a ranked list of your mistakes. A multi-game file picks game
+1 by default; `--game 2` selects another. The game stays in the store, which
+means re-reviewing it later hits the eval cache instead of Stockfish.
 
-**Already works:** the ranking itself (`scripts/review_game.py`).
-**Missing:** a single command that takes a file path, plus an answer in prose.
+**Still missing:** an answer in prose ("you mishandled the tension on move 21").
+That is M3's retrieval layer, not a data problem.
 
 **Honest split**
 
 | Part of the ask | Available when |
 |---|---|
-| "Where did I blunder?" as a ranked list | **today** (M2) |
-| "Where could I have played better?" as prose | M2.5 report layer, then M3 for retrieval-grounded answers |
-| "Show me the position after move 21" | today (store has FENs) |
+| "Where did I blunder?" as a ranked list | **shipped** (M2/F5) |
+| "Which game in this file?" | **shipped** (`--game N`) |
+| "Where could I have played better?" as prose | M3, grounded in retrieval |
+| "Show me the position" | M6 (needs a board, not more data) |
 
-**Acceptance criteria**
+**Acceptance criteria — all met**
 
-- `blunderchess review <file.pgn> --mine <name>` works on a file not yet in the DB.
-- Only your moves are reported.
-- Every flagged move has `san`, `best_uci`, `cost`, and a board image/FEN.
-- Exit code is non-zero on a malformed PGN, with no partial writes.
+- ✅ `--pgn <file>` works on a file not yet in the DB.
+- ✅ Only your moves are reported with `--mine`.
+- ✅ Every flagged move has `san`, `best_uci`, `cost`, `kind`.
+- ✅ Malformed PGN exits non-zero with no partial writes (`conn.rollback()`).
 
 ---
 

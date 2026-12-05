@@ -67,6 +67,18 @@ class TestIngest(unittest.TestCase):
         self.assertEqual(stats.games, 1)
         self.assertEqual(stats.plies, 10)
 
+    def test_stats_records_the_ingested_id(self):
+        stats = ingest.ingest_pgn(SAMPLE, self.conn)
+        self.assertEqual(len(stats.ids), 1)
+        stored = self.conn.execute("SELECT id FROM games").fetchone()[0]
+        self.assertEqual(stats.ids, [stored])
+
+    def test_reingest_still_reports_the_id(self):
+        first = ingest.ingest_pgn(SAMPLE, self.conn)
+        again = ingest.ingest_pgn(SAMPLE, self.conn)
+        self.assertEqual(again.games, 0)
+        self.assertEqual(again.ids, first.ids)
+
     def test_ply_numbering_and_sides(self):
         ingest.ingest_pgn(SAMPLE, self.conn)
         rows = self.conn.execute(

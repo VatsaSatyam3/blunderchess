@@ -105,6 +105,20 @@ Then check what landed:
 python3 scripts/stats.py --user YOUR_USERNAME
 ```
 
+## Review a game
+
+```bash
+# a game already in the store
+python3 scripts/review_game.py --list
+python3 scripts/review_game.py --game-id <id> --mine YOUR_USERNAME
+
+# or straight from a PGN file, no prior ingest
+python3 scripts/review_game.py --pgn games/tuesday.pgn --mine YOUR_USERNAME
+```
+
+`--save` writes the findings to the `blunders` table. `--depth` trades accuracy
+for time (default 12).
+
 ## Data model (M0)
 
 ```text
