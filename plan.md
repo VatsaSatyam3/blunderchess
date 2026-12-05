@@ -65,13 +65,14 @@ flowchart TB
 
 | Milestone | Build | Definition of done |
 |---|---|---|
-| **M0** | Data spine | Ingest PGNs, canonical position store, "all my blunders in this structure" is queryable |
-| M1 | Engine service | Stockfish wrapper + cloud-eval fallback + cache; FEN to top-5 evals under 2s, cached |
-| M2 | Blunder review v1 | PGN in, verified report out; you learn something from your last tournament game |
+| **M0** | Data spine ✅ | Ingest PGNs, canonical position store, "all my blunders in this structure" is queryable |
+| **M1** | Engine service ✅ | Stockfish wrapper + cloud-eval fallback + cache; FEN to top-5 evals under 2s, cached |
+| **M2** | Blunder review v1 ✅ | PGN in, ranked list of *your* mistakes out; you learn something from your last tournament game |
 | M3 | Blunder RAG | Hybrid search + reranking + eval set; recall@10 above 0.85 |
 | M4 | Player model | Blunder taxonomy and style model; it names your top 3 weaknesses and you agree |
-| M5 | Training agent + MCP | "Turn that blunder into a drill" end to end; tools callable from OpenCode |
+| M5 | Drill agent + puzzle factory + MCP | "Turn that blunder into a puzzle" end to end; puzzles are engine-verified, tools callable from OpenCode |
 | M6 | Web app + deploy | Someone other than you can use it |
+| M7 | Player replica bot | Upload a player's games, get a bot that opens like them and errs like them; move-agreement beats a rating-band baseline on held-out games |
 
 ## Curriculum mapping
 
@@ -108,6 +109,8 @@ highest-leverage artefact in the project.
 | Name | BlunderChess | Blunder + chess in one word, domain family available |
 | Storage | SQLite now, Postgres + pgvector at M3 | No local Postgres or Docker daemon; M0 is DB-agnostic |
 | Engine authority | Stockfish is the oracle | Removes hallucinated moves entirely |
+| Puzzles | Generate from *your* blunders, don't scrape a puzzle DB | Personal mistakes beat random tactics; uniqueness is engine-checked, not assumed |
+| Player bot | Hybrid: opening book + Maia rating band + matched error rate | A per-player neural clone needs 5k+ games; 767 overfits. Hybrid is honest and shippable |
 
 ## Current phase
 
@@ -117,7 +120,10 @@ M1 complete: `engine.py` caches Stockfish 19 analyses in `eval_lines`, falls
 back to Lichess cloud eval when no binary is present. Cold depth-16 run takes
 2.1s, cached run 0.14s. 26 tests total.
 
-M2 in progress: `blunders.py` replays a stored game, computes
+M2 complete: `blunders.py` replays a stored game, computes
 `cost = score_before + score_after` at every ply, and classifies the loss as
 inaccuracy (50+), mistake (150+) or blunder (300+). One game at depth 12 takes
 about 17s. 43 tests total.
+
+Next: M3 — blunder RAG. The full feature list, including the puzzle factory
+(M5) and the player replica bot (M7), lives in `FEATURES.md`.
