@@ -65,6 +65,12 @@ class TestQueryTokens(unittest.TestCase):
     def test_drops_single_characters(self):
         self.assertEqual(search.query_tokens("a b endgame"), ["endgame"])
 
+    def test_drops_stopwords_that_would_match_everything(self):
+        self.assertEqual(
+            search.query_tokens("where did I throw the game away"),
+            ["throw", "away"],
+        )
+
 
 class TestFusion(unittest.TestCase):
     def test_document_in_both_rankings_wins(self):
@@ -84,6 +90,42 @@ class TestVectorPacking(unittest.TestCase):
         original = np.array([0.5, -1.25, 3.0], dtype=np.float32)
         restored = search.unpack(search.pack(original))
         self.assertEqual(restored.tolist(), original.tolist())
+
+
+def make_hit(doc_id: str, text: str, score: float = 0.0) -> search.Hit:
+    return search.Hit(
+        doc_id=doc_id,
+        score=score,
+        text=text,
+        fen="",
+        kind="blunder",
+        phase="endgame",
+        cost=300,
+        san="x",
+        best_uci=None,
+        game_id="g",
+        ply=1,
+        played_on="",
+        white="",
+        black="",
+        result="",
+    )
+
+
+class TestRerank(unittest.TestCase):
+    def test_scorer_reorders_without_losing_rrf_score(self):
+        hits = [make_hit("a", "opening blunder"), make_hit("b", "endgame blunder")]
+
+        def scorer(pairs):
+            return [1.0 if "endgame" in text else 0.0 for _, text in pairs]
+
+        ranked = search.rerank_hits("anything", hits, scorer=scorer)
+        self.assertEqual([hit.doc_id for hit in ranked], ["b", "a"])
+        self.assertEqual(ranked[0].rerank_score, 1.0)
+        self.assertEqual(ranked[0].score, hits[1].score)
+
+    def test_empty_input(self):
+        self.assertEqual(search.rerank_hits("q", [], scorer=lambda pairs: []), [])
 
 
 class TestBuildDocuments(unittest.TestCase):

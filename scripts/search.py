@@ -25,6 +25,7 @@ def main() -> int:
     parser.add_argument("--k", type=int, default=10)
     parser.add_argument("--keyword-only", action="store_true")
     parser.add_argument("--vector-only", action="store_true")
+    parser.add_argument("--rerank", action="store_true", help="rescore the shortlist with a cross-encoder")
     parser.add_argument("--fen", action="store_true", help="also print the position")
     args = parser.parse_args()
 
@@ -39,6 +40,7 @@ def main() -> int:
         k=args.k,
         use_keyword=not args.vector_only,
         use_vector=not args.keyword_only,
+        rerank=args.rerank,
     )
     if not hits:
         total = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
@@ -49,8 +51,9 @@ def main() -> int:
         return 1
 
     for index, hit in enumerate(hits, start=1):
+        score = hit.rerank_score if hit.rerank_score is not None else hit.score
         print(
-            f"{index:2}. {hit.score:.4f}  {hit.played_on}  "
+            f"{index:2}. {score:+.4f}  {hit.played_on}  "
             f"{hit.white} vs {hit.black} {hit.result}"
         )
         print(f"    {hit.text}")

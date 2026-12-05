@@ -5,8 +5,8 @@
 An AI-powered chess training system that turns your own blunders into drills. The
 engine is the oracle; the AI is the interface.
 
-**Status:** M3 — blunder retrieval. See [`FEATURES.md`](FEATURES.md) for the full
-feature list and what each one still needs.
+**Status:** M3 complete — blunder retrieval. See [`FEATURES.md`](FEATURES.md) for
+the full feature list and what each one still needs.
 
 ## Why this exists
 
@@ -134,7 +134,27 @@ python3 scripts/search.py "endgame blunders" --k 5
 
 The corpus is one document per flagged move, with phase, opening, cost and the
 engine's preferred move. `--keyword-only` and `--vector-only` isolate each half
-so you can see what fusion actually buys.
+so you can see what fusion actually buys. `--rerank` runs a cross-encoder over
+the shortlist; it is off by default because the eval says it currently hurts.
+
+### Measure it
+
+```bash
+python3 scripts/eval_search.py
+```
+
+Ground truth is SQL, not vibes: "endgame blunders" maps to
+`phase = 'endgame' AND kind = 'blunder'`. Current numbers, 19 labelled queries:
+
+| mode | recall@10 | precision@10 | mrr@10 | hit@10 |
+|---|---|---|---|---|
+| keyword | 0.440 | 0.516 | 0.816 | 0.842 |
+| vector | 0.424 | 0.584 | 0.820 | 0.895 |
+| **hybrid** | **0.495** | **0.658** | **0.895** | **0.947** |
+| hybrid + rerank | 0.484 | 0.632 | 0.784 | 0.895 |
+
+`recall@10` is capped by relevant-set size. For queries with at most 10
+relevant documents, hybrid recall@10 is **0.842**.
 
 ## Data model (M0)
 

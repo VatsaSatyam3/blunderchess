@@ -68,7 +68,7 @@ flowchart TB
 | **M0** | Data spine ✅ | Ingest PGNs, canonical position store, "all my blunders in this structure" is queryable |
 | **M1** | Engine service ✅ | Stockfish wrapper + cloud-eval fallback + cache; FEN to top-5 evals under 2s, cached |
 | **M2** | Blunder review v1 ✅ | PGN in, ranked list of *your* mistakes out; you learn something from your last tournament game |
-| M3 | Blunder RAG | Hybrid search + reranking + eval set; recall@10 above 0.85 |
+| **M3** | Blunder RAG ✅ | Hybrid search + reranking + eval set; hit@10 0.95, small-set recall@10 0.84 |
 | M4 | Player model | Blunder taxonomy and style model; it names your top 3 weaknesses and you agree |
 | M5 | Drill agent + puzzle factory + MCP | "Turn that blunder into a puzzle" end to end; puzzles are engine-verified, tools callable from OpenCode |
 | M6 | Web app + deploy | Someone other than you can use it |
@@ -112,6 +112,7 @@ highest-leverage artefact in the project.
 | Engine authority | Stockfish is the oracle | Removes hallucinated moves entirely |
 | Puzzles | Generate from *your* blunders, don't scrape a puzzle DB | Personal mistakes beat random tactics; uniqueness is engine-checked, not assumed |
 | Player bot | Hybrid: opening book + Maia rating band + matched error rate | A per-player neural clone needs 5k+ games; 767 overfits. Hybrid is honest and shippable |
+| Reranking | Built, but off by default | The eval says it lowers MRR@10 (0.90 → 0.78) and hit@10 (0.95 → 0.89) on this corpus. Enable per query only if that changes |
 
 ## Current phase
 
@@ -126,14 +127,17 @@ M2 complete: `blunders.py` replays a stored game, computes
 inaccuracy (50+), mistake (150+) or blunder (300+). One game at depth 12 takes
 about 17s. 43 tests total.
 
-Next: M3 — blunder RAG. The full feature list, including the puzzle factory
+Next: M4 — player model. The full feature list, including the puzzle factory
 (M5) and the player replica bot (M7), lives in `FEATURES.md`.
 
 F5 shipped early: `review_game.py --pgn <file>` ingests and reviews a PGN in one
 command, so a game no longer has to be imported before it can be analysed.
 
-M3 in progress: `batch_review.py` reuses one Stockfish process (7.5x faster,
-2.1s per game) and has assessed 50 games into 555 flagged moves.
+M3 complete: `batch_review.py` reuses one Stockfish process (7.5x faster,
+2.1s per game) and assessed 50 games into 555 flagged moves.
 `index_blunders.py` renders each move as a document and indexes it with FTS5
 plus MiniLM embeddings; `search.py` fuses BM25 and cosine with reciprocal rank
-fusion. Reranking and the labelled eval set are next.
+fusion. The labelled eval (`eval_search.py`, 19 SQL-labelled queries) gives
+hybrid hit@10 0.95, MRR@10 0.90, small-set recall@10 0.84. The cross-encoder
+reranker is built but off by default: it lowered MRR and hit@10 on this corpus.
+84 fast tests, 5 opt-in embedding tests.

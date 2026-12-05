@@ -21,7 +21,7 @@ import io
 import re
 import sqlite3
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import chess
 import chess.pgn
@@ -30,10 +30,22 @@ import numpy as np
 from blunderchess.blunders import cost_label
 
 MODEL_NAME = "all-MiniLM-L6-v2"
+CROSS_ENCODER_NAME = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 EMBED_DIM = 384
 RRF_K = 60
 
+# Without this, "the" matches nearly every document and poisons BM25. That is
+# not a ranking signal, it is grammar.
+STOPWORDS = {
+    "a", "an", "and", "any", "are", "as", "at", "be", "been", "but", "by",
+    "did", "do", "does", "for", "from", "game", "games", "had", "has", "have",
+    "how", "i", "in", "is", "it", "its", "me", "my", "no", "not", "of", "on",
+    "or", "our", "that", "the", "their", "this", "to", "was", "were", "what",
+    "when", "where", "which", "who", "why", "with", "would", "you", "your",
+}
+
 _model = None
+_reranker = None
 
 
 # --------------------------------------------------------------------------- #
@@ -63,6 +75,35 @@ def pack(vector: np.ndarray) -> bytes:
 
 def unpack(blob: bytes) -> np.ndarray:
     return np.frombuffer(blob, dtype=np.float32)
+
+
+# --------------------------------------------------------------------------- #
+# reranking
+# --------------------------------------------------------------------------- #
+
+def get_reranker():
+    """Load the cross-encoder once per process."""
+    global _reranker
+    if _reranker is None:
+        from sentence_transformers import CrossEncoder
+
+        _reranker = CrossEncoder(CROSS_ENCODER_NAME)
+    return _reranker
+
+
+def rerank_hits(query: str, hits: list["Hit"], scorer=None) -> list["Hit"]:
+    """Reorder hits with a model that reads the query and document together.
+
+    RRF is cheap and recall-oriented; a cross-encoder is slow but precise, so it
+    only ever sees the shortlist. `scorer` is injectable for tests.
+    """
+    if not hits:
+        return []
+    if scorer is None:
+        scorer = get_reranker().predict
+    scores = scorer([(query, hit.text) for hit in hits])
+    ranked = sorted(zip(hits, scores), key=lambda pair: -float(pair[1]))
+    return [replace(hit, rerank_score=float(score)) for hit, score in ranked]
 
 
 # --------------------------------------------------------------------------- #
@@ -234,11 +275,16 @@ class Hit:
     white: str
     black: str
     result: str
+    rerank_score: float | None = None
 
 
 def query_tokens(query: str) -> list[str]:
-    """Lowercase word tokens; punctuation would break FTS5 syntax."""
-    return [token for token in re.findall(r"[a-z0-9]+", query.lower()) if len(token) > 1]
+    """Lowercase word tokens, minus stopwords; punctuation breaks FTS5 syntax."""
+    return [
+        token
+        for token in re.findall(r"[a-z0-9]+", query.lower())
+        if len(token) > 1 and token not in STOPWORDS
+    ]
 
 
 def keyword_ranking(conn: sqlite3.Connection, query: str, limit: int) -> list[str]:
@@ -288,6 +334,7 @@ def search(
     k: int = 10,
     use_keyword: bool = True,
     use_vector: bool = True,
+    rerank: bool = False,
 ) -> list[Hit]:
     limit = max(30, k * 3)
     rankings: list[list[str]] = []
@@ -296,7 +343,7 @@ def search(
     if use_vector:
         rankings.append(vector_ranking(conn, query, limit))
 
-    fused = fuse(rankings)[:k]
+    fused = fuse(rankings)[:limit]
     if not fused:
         return []
 
@@ -338,4 +385,6 @@ def search(
                 result=row["result"],
             )
         )
-    return hits
+    if rerank:
+        hits = rerank_hits(query, hits)
+    return hits[:k]
