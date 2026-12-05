@@ -148,3 +148,7 @@ structure."*
 - SQLite for local development. The schema is written to map onto Postgres +
   pgvector at M3; the swap point is `src/blunderchess/db.py`.
 - `data/pgn/*.pgn` is gitignored — your games stay on your machine.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
