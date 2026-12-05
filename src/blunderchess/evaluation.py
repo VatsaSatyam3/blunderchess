@@ -69,6 +69,32 @@ CASES = [
         "mistakes right at the start",
         "b.phase = 'opening' AND b.kind = 'mistake'",
     ),
+    # M4: motifs are now facts in the documents, so these stop being guesses.
+    Case(
+        "hanging pieces",
+        "EXISTS (SELECT 1 FROM blunder_motifs m WHERE m.game_id = b.game_id "
+        "AND m.ply = b.ply AND m.motif = 'hanging piece')",
+    ),
+    Case(
+        "missed captures",
+        "EXISTS (SELECT 1 FROM blunder_motifs m WHERE m.game_id = b.game_id "
+        "AND m.ply = b.ply AND m.motif = 'missed capture')",
+    ),
+    Case(
+        "forks I allowed",
+        "EXISTS (SELECT 1 FROM blunder_motifs m WHERE m.game_id = b.game_id "
+        "AND m.ply = b.ply AND m.motif = 'allowed fork')",
+    ),
+    Case(
+        "left a piece undefended",
+        "EXISTS (SELECT 1 FROM blunder_motifs m WHERE m.game_id = b.game_id "
+        "AND m.ply = b.ply AND m.motif = 'hanging piece')",
+    ),
+    Case(
+        "walked into a double attack",
+        "EXISTS (SELECT 1 FROM blunder_motifs m WHERE m.game_id = b.game_id "
+        "AND m.ply = b.ply AND m.motif = 'allowed fork')",
+    ),
 ]
 
 MODES = {

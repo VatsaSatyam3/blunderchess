@@ -5,7 +5,7 @@
 An AI-powered chess training system that turns your own blunders into drills. The
 engine is the oracle; the AI is the interface.
 
-**Status:** M3 complete — blunder retrieval. See [`FEATURES.md`](FEATURES.md) for
+**Status:** M4 complete — player model. See [`FEATURES.md`](FEATURES.md) for
 the full feature list and what each one still needs.
 
 ## Why this exists
@@ -132,10 +132,11 @@ python3 scripts/index_blunders.py
 python3 scripts/search.py "endgame blunders" --k 5
 ```
 
-The corpus is one document per flagged move, with phase, opening, cost and the
-engine's preferred move. `--keyword-only` and `--vector-only` isolate each half
-so you can see what fusion actually buys. `--rerank` runs a cross-encoder over
-the shortlist; it is off by default because the eval says it currently hurts.
+The corpus is one document per flagged move, with phase, opening, cost, motif
+tags and the engine's preferred move. `--keyword-only` and `--vector-only`
+isolate each half so you can see what fusion actually buys. `--rerank` runs a
+cross-encoder over the shortlist; it is off by default because the eval says it
+currently hurts.
 
 ### Measure it
 
@@ -144,17 +145,36 @@ python3 scripts/eval_search.py
 ```
 
 Ground truth is SQL, not vibes: "endgame blunders" maps to
-`phase = 'endgame' AND kind = 'blunder'`. Current numbers, 19 labelled queries:
+`phase = 'endgame' AND kind = 'blunder'`. Current numbers, 24 labelled queries:
 
 | mode | recall@10 | precision@10 | mrr@10 | hit@10 |
 |---|---|---|---|---|
-| keyword | 0.440 | 0.516 | 0.816 | 0.842 |
-| vector | 0.424 | 0.584 | 0.820 | 0.895 |
-| **hybrid** | **0.495** | **0.658** | **0.895** | **0.947** |
-| hybrid + rerank | 0.484 | 0.632 | 0.784 | 0.895 |
+| keyword | 0.372 | 0.592 | 0.792 | 0.792 |
+| vector | 0.322 | 0.583 | 0.794 | 0.917 |
+| **hybrid** | **0.402** | **0.658** | **0.843** | **0.958** |
+| hybrid + rerank | 0.403 | 0.642 | 0.792 | 0.917 |
 
 `recall@10` is capped by relevant-set size. For queries with at most 10
-relevant documents, hybrid recall@10 is **0.842**.
+relevant documents, hybrid recall@10 is **0.814**. The motif queries have 59–95
+relevant documents, so 0.17 is the *maximum* recall 10 slots can reach — those
+queries are retrieving a full slate.
+
+## Name your weaknesses
+
+```bash
+# attach engine-checkable motifs: hanging piece, missed capture,
+# allowed fork, allowed mate. No engine needed.
+python3 scripts/tag_motifs.py --rebuild
+
+# cost-weighted profile by motif, phase, opening and colour
+python3 scripts/weaknesses.py --user YOUR_USERNAME
+python3 scripts/weaknesses.py --user YOUR_USERNAME --json
+```
+
+Motifs are computed from the board, never guessed, and each move's cost is
+capped at 10 pawns so one mate swing cannot define a season. On the 50-game
+sample the headline is `allowed mate` (30), `hanging piece` (59),
+`missed capture` (95) and `allowed fork` (64).
 
 ## Data model (M0)
 
@@ -172,11 +192,11 @@ structure."*
 
 | Milestone | Goal |
 |---|---|
-| **M0** | Data spine — ingest games, canonical position store |
-| M1 | Engine service — Stockfish + cache |
-| M2 | Blunder review v1 — verified report |
-| M3 | Blunder RAG — hybrid search + reranking + evals |
-| M4 | Player model — blunder taxonomy + style |
+| **M0** ✅ | Data spine — ingest games, canonical position store |
+| **M1** ✅ | Engine service — Stockfish + cache |
+| **M2** ✅ | Blunder review v1 — verified report |
+| **M3** ✅ | Blunder RAG — hybrid search + reranking + evals |
+| **M4** ✅ | Player model — motifs, weakness report |
 | M5 | Training agent + MCP server |
 | M6 | Web app, deploy, eval dashboard |
 

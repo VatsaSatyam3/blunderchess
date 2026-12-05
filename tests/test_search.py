@@ -53,6 +53,10 @@ def seed(conn, game_id: str = "g1") -> None:
             """,
             (game_id, ply, kind, cost, san, uci, best, phase),
         )
+    conn.execute(
+        "INSERT INTO blunder_motifs (game_id, ply, motif) VALUES (?, 10, 'hanging piece')",
+        (game_id,),
+    )
     conn.commit()
 
 
@@ -160,6 +164,14 @@ class TestBuildDocuments(unittest.TestCase):
         # 5...Be7: before it, Black is to move.
         self.assertIn(" b ", documents["g1:010"]["fen"])
 
+    def test_motifs_are_part_of_the_document(self):
+        documents = {d["doc_id"]: d for d in search.build_documents(self.conn)}
+        self.assertIn("motif hanging piece", documents["g1:010"]["text"])
+
+    def test_a_move_without_motifs_adds_no_motif_filler(self):
+        documents = {d["doc_id"]: d for d in search.build_documents(self.conn)}
+        self.assertNotIn("motif", documents["g1:003"]["text"])
+
 
 @unittest.skipUnless(
     os.environ.get("BLUNDERCHESS_SLOW") == "1",
@@ -186,6 +198,15 @@ class TestIndexAndSearch(unittest.TestCase):
         search.index_documents(self.conn)
         again = search.index_documents(self.conn)
         self.assertEqual(again["embedded"], 0)
+
+    def test_changed_text_invalidates_its_vector(self):
+        search.index_documents(self.conn)
+        self.conn.execute(
+            "UPDATE documents SET text = 'tampered' WHERE doc_id = 'g1:003'"
+        )
+        self.conn.commit()
+        again = search.index_documents(self.conn)
+        self.assertEqual(again["embedded"], 1)
 
     def test_keyword_search_finds_the_endgame(self):
         search.index_documents(self.conn)

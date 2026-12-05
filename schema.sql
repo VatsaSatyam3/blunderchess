@@ -94,6 +94,17 @@ CREATE TABLE IF NOT EXISTS blunders (
 CREATE INDEX IF NOT EXISTS idx_blunders_kind ON blunders(kind);
 CREATE INDEX IF NOT EXISTS idx_blunders_game ON blunders(game_id);
 
+-- M4: engine-checkable motifs attached to each flagged move.
+CREATE TABLE IF NOT EXISTS blunder_motifs (
+    game_id TEXT NOT NULL,
+    ply     INTEGER NOT NULL,
+    motif   TEXT NOT NULL,
+    PRIMARY KEY (game_id, ply, motif),
+    FOREIGN KEY (game_id, ply) REFERENCES blunders(game_id, ply) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_motifs_motif ON blunder_motifs(motif);
+
 -- M3: bookkeeping for batch review, so a long run can resume and report coverage.
 CREATE TABLE IF NOT EXISTS reviews (
     game_id     TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,

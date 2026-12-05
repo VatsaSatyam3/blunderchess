@@ -69,7 +69,7 @@ flowchart TB
 | **M1** | Engine service ✅ | Stockfish wrapper + cloud-eval fallback + cache; FEN to top-5 evals under 2s, cached |
 | **M2** | Blunder review v1 ✅ | PGN in, ranked list of *your* mistakes out; you learn something from your last tournament game |
 | **M3** | Blunder RAG ✅ | Hybrid search + reranking + eval set; hit@10 0.95, small-set recall@10 0.84 |
-| M4 | Player model | Blunder taxonomy and style model; it names your top 3 weaknesses and you agree |
+| M4 | Player model ✅ | Motifs + cost-weighted profile; it names your top weaknesses from 555 labelled moves |
 | M5 | Drill agent + puzzle factory + MCP | "Turn that blunder into a puzzle" end to end; puzzles are engine-verified, tools callable from OpenCode |
 | M6 | Web app + deploy | Someone other than you can use it |
 | M7 | Player replica bot | Upload a player's games, get a bot that opens like them and errs like them; move-agreement beats a rating-band baseline on held-out games |
@@ -113,6 +113,7 @@ highest-leverage artefact in the project.
 | Puzzles | Generate from *your* blunders, don't scrape a puzzle DB | Personal mistakes beat random tactics; uniqueness is engine-checked, not assumed |
 | Player bot | Hybrid: opening book + Maia rating band + matched error rate | A per-player neural clone needs 5k+ games; 767 overfits. Hybrid is honest and shippable |
 | Reranking | Built, but off by default | The eval says it lowers MRR@10 (0.90 → 0.78) and hit@10 (0.95 → 0.89) on this corpus. Enable per query only if that changes |
+| Motifs | Static detection, conservative rules | No model guesses; a wrong label poisons retrieval and the weakness report. "Allowed fork" needed an undefended heavy target plus check to drop from 74% to 12% of moves |
 
 ## Current phase
 
@@ -137,7 +138,18 @@ M3 complete: `batch_review.py` reuses one Stockfish process (7.5x faster,
 2.1s per game) and assessed 50 games into 555 flagged moves.
 `index_blunders.py` renders each move as a document and indexes it with FTS5
 plus MiniLM embeddings; `search.py` fuses BM25 and cosine with reciprocal rank
-fusion. The labelled eval (`eval_search.py`, 19 SQL-labelled queries) gives
-hybrid hit@10 0.95, MRR@10 0.90, small-set recall@10 0.84. The cross-encoder
+fusion. The labelled eval (`eval_search.py`, 24 SQL-labelled queries) gives
+hybrid hit@10 0.96, MRR@10 0.84, small-set recall@10 0.81. The cross-encoder
 reranker is built but off by default: it lowered MRR and hit@10 on this corpus.
-84 fast tests, 5 opt-in embedding tests.
+
+M4 complete: `motifs.py` labels each flagged move with engine-checkable motifs
+(`allowed mate`, `hanging piece`, `missed capture`, `allowed fork`) using a
+static exchange evaluation, not a model. `tag_motifs.py` tags 555 moves in
+0.6s; `weaknesses.py` produces a cost-weighted profile by motif, phase, opening
+and colour, capped at 10 pawns per move so mate swings cannot dominate.
+Motifs are now part of each retrieval document, so `search.py "hanging piece"`
+returns real hits instead of weak vector guesses. 121 fast tests, 21 opt-in
+embedding tests.
+
+Next: M5 — puzzle factory + drill agent + MCP server. The full feature list,
+including the player replica bot (M7), lives in `FEATURES.md`.

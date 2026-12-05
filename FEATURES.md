@@ -29,8 +29,8 @@ Every feature below is plumbing for that sentence.
 | F4 | Blunder review | "where did I go wrong in this game?" | **shipped** | M2 | — |
 | F5 | Upload a PGN and ask | "here's tonight's game, review it" | **shipped** | M2.5 | — |
 | F6 | Puzzles from your blunders | "give me puzzles from these mistakes" | planned | M5 | unique-solution check |
-| F7 | Semantic search over mistakes | "queen-side attacks I mishandled" | **shipped (v1)** | M3 | motive-level queries need the M4 taxonomy |
-| F8 | Weakness report | "what are my top 3 weaknesses?" | planned | M4 | blunder taxonomy |
+| F7 | Semantic search over mistakes | "queen-side attacks I mishandled" | **shipped (v1)** | M3 | deeper motive queries need more motifs |
+| F8 | Weakness report | "what are my top 3 weaknesses?" | **shipped (v1)** | M4 | — |
 | F9 | Drill loop / MCP server | "turn that blunder into a drill" | planned | M5 | MCP tools |
 | F10 | Web app | "let a friend try it" | planned | M6 | deploy |
 | F11 | Player replica bot | "make a bot that plays like this player" | **research** | M7 | training data volume |
@@ -115,6 +115,51 @@ roughly 500–2000 flagged moves, of which maybe 10–20% survive filtering —
 - Puzzles carry `phase` and a motif tag (fork, pin, missed capture, …) where one
   can be detected.
 - Duplicate positions (same `position_key`) collapse to one puzzle.
+
+---
+
+## F8 — Weakness report
+
+**Shipped (v1)**
+
+```bash
+./.venv/bin/python scripts/tag_motifs.py          # attach motifs (no engine)
+./.venv/bin/python scripts/weaknesses.py --user SpartanV333
+./.venv/bin/python scripts/weaknesses.py --json   # for a future UI
+```
+
+`tag_motifs.py` labels each flagged move with engine-checkable motifs:
+**allowed mate**, **hanging piece**, **missed capture**, **allowed fork**.
+`weaknesses.py` aggregates them by motif, phase, opening and colour.
+
+**Why costs are capped at 10 pawns.** Mate swings are stored as ±10,000 cp.
+Summing them raw would let 30 mate blunders outweigh 500 ordinary mistakes and
+make the report useless. Each move contributes at most 1,000 cp.
+
+**What it currently says (50 games, 555 flagged moves)**
+
+| Motif | Moves | Capped cost |
+|---|---|---|
+| allowed mate | 30 | 30,000 |
+| hanging piece | 59 | 23,279 |
+| missed capture | 95 | 22,057 |
+| allowed fork | 64 | 20,601 |
+
+Phases: middlegame 326 moves (77,499), opening 186 (31,034), endgame 43 (11,569).
+Colours: Black 298 (60,247), White 257 (59,855).
+
+**The honest limitation.** These motifs are *static*: computed from the board,
+never guessed. That makes them true when present, but conservative — it cannot
+see a fork that only works after three more moves. "Allowed fork" was firing on
+74% of moves until the rule demanded an *undefended* heavy target plus a check;
+it now fires on 12%. A wrong label is worse than a missing one.
+
+**Acceptance criteria — met**
+
+- ✅ Every motif is reproducible from the stored PGN, no model involved.
+- ✅ A move can carry several motifs; re-tagging is idempotent.
+- ✅ The headline is cost-weighted *and* capped, not a raw count.
+- ✅ The report is available as text and JSON.
 
 ---
 

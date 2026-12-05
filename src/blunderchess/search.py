@@ -122,7 +122,14 @@ def _best_san(board: chess.Board, uci: str | None) -> str | None:
         return None
 
 
-def _text(row, side: str, move_no: int, best_san: str | None, opponent: str) -> str:
+def _text(
+    row,
+    side: str,
+    move_no: int,
+    best_san: str | None,
+    opponent: str,
+    motifs: list[str] | None = None,
+) -> str:
     label = "White" if side == "w" else "Black"
     number = f"{move_no}." if side == "w" else f"{move_no}..."
     parts = [
@@ -133,6 +140,8 @@ def _text(row, side: str, move_no: int, best_san: str | None, opponent: str) -> 
     ]
     if best_san:
         parts.append(f"best was {best_san}")
+    if motifs:
+        parts.append("motif " + ", ".join(motifs))
     parts.append(f"cost {cost_label(row['cost'])}")
     if row["eco"]:
         parts.append(f"opening {row['eco']}")
@@ -156,6 +165,10 @@ def build_documents(conn: sqlite3.Connection) -> list[dict]:
     by_game: dict[str, list] = defaultdict(list)
     for row in rows:
         by_game[row["game_id"]].append(row)
+
+    motifs: dict[tuple[str, int], list[str]] = defaultdict(list)
+    for row in conn.execute("SELECT game_id, ply, motif FROM blunder_motifs"):
+        motifs[(row["game_id"], row["ply"])].append(row["motif"])
 
     documents: list[dict] = []
     for game_rows in by_game.values():
@@ -183,7 +196,12 @@ def build_documents(conn: sqlite3.Connection) -> list[dict]:
                     "game_id": row["game_id"],
                     "ply": ply,
                     "text": _text(
-                        row, side, move_no, _best_san(before, row["best_uci"]), opponent
+                        row,
+                        side,
+                        move_no,
+                        _best_san(before, row["best_uci"]),
+                        opponent,
+                        motifs.get((row["game_id"], ply)),
                     ),
                     "fen": before.fen(),
                 }
@@ -202,9 +220,11 @@ def index_documents(conn: sqlite3.Connection, rebuild: bool = False) -> dict:
         conn.commit()
 
     current = {document["doc_id"] for document in documents}
-    stale = {
-        row[0] for row in conn.execute("SELECT doc_id FROM documents")
-    } - current
+    existing_text = {
+        row["doc_id"]: row["text"]
+        for row in conn.execute("SELECT doc_id, text FROM documents")
+    }
+    stale = set(existing_text) - current
     for doc_id in stale:
         conn.execute("DELETE FROM embeddings WHERE doc_id = ?", (doc_id,))
         conn.execute("DELETE FROM documents WHERE doc_id = ?", (doc_id,))
@@ -238,7 +258,19 @@ def index_documents(conn: sqlite3.Connection, rebuild: bool = False) -> dict:
             "SELECT doc_id FROM embeddings WHERE model = ?", (MODEL_NAME,)
         )
     }
-    todo = [d for d in documents if d["doc_id"] not in embedded]
+    todo = [
+        d
+        for d in documents
+        if d["doc_id"] not in embedded
+        or existing_text.get(d["doc_id"]) != d["text"]
+    ]
+    # Editing a document's text invalidates its vector. Replace, don't keep.
+    changed = [d for d in todo if d["doc_id"] in embedded]
+    if changed:
+        conn.executemany(
+            "DELETE FROM embeddings WHERE doc_id = ?",
+            [(d["doc_id"],) for d in changed],
+        )
     if todo:
         vectors = embed([d["text"] for d in todo])
         conn.executemany(
