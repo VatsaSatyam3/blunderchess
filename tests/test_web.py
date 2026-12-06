@@ -162,6 +162,29 @@ class TestPages(WebCase):
         self.assertIn("Back to drilling", response.text)
 
 
+class TestConnectionThreading(unittest.TestCase):
+    def test_connection_may_close_on_another_thread(self):
+        # Regression: FastAPI entered and exited the dependency on different
+        # threadpool threads, and uvicorn surfaced the close error only in the
+        # server log. `check_same_thread=False` is what makes this legal.
+        import threading
+
+        from blunderchess.db import connect
+
+        with tempfile.TemporaryDirectory() as tmp:
+            conn = connect(Path(tmp) / "thread.db")
+            finished = threading.Event()
+
+            def closer():
+                conn.close()
+                finished.set()
+
+            worker = threading.Thread(target=closer)
+            worker.start()
+            worker.join(timeout=5)
+            self.assertTrue(finished.is_set())
+
+
 class TestPuzzleApi(WebCase):
     def test_next_puzzle_has_a_board_but_no_solution(self):
         with self.client() as client:

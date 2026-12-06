@@ -12,10 +12,16 @@ SCHEMA = ROOT / "schema.sql"
 
 
 def connect(db_path: Path | str = DEFAULT_DB) -> sqlite3.Connection:
-    """Open a connection with row access by name and foreign keys enforced."""
+    """Open a connection with row access by name and foreign keys enforced.
+
+    `check_same_thread=False` is required for the web app: FastAPI may enter and
+    exit a sync dependency on two different threadpool threads, and closing a
+    SQLite connection is thread-checked. Each request still gets its own
+    connection, so nothing is shared across threads.
+    """
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
