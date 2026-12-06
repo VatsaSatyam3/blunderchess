@@ -187,3 +187,10 @@ keyword search returns 8 hits in 0.00s.
 
 Next: complete the public deploy (needs a Hugging Face write token). The player
 replica bot (M7) remains in `FEATURES.md`.
+
+M6 live: the web app is deployed on Render free (512 MB) and serving at
+https://blunderchess.onrender.com. `render.yaml` pulls the demo database from the
+`demo-m6-db` GitHub release; `BLUNDERCHESS_EMBED=auto` keeps hybrid search and
+the visible BM25 fallback. Live verification: all pages 200, drill loads and
+rejects illegal moves without recording, hybrid search 8 hits in 0.53s, eval
+renders.

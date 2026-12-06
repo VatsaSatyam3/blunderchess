@@ -5,7 +5,11 @@
 An AI-powered chess training system that turns your own blunders into drills. The
 engine is the oracle; the AI is the interface.
 
-**Status:** M6 built — web app, JSON API and eval dashboard. M5 is complete:
+**Live demo:** https://blunderchess.onrender.com
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/VatsaSatyam3/blunderchess)
+
+**Status:** M6 complete and live — web app, JSON API and eval dashboard. M5:
 puzzle factory, drill loop and MCP server. See [`FEATURES.md`](FEATURES.md) for
 the full feature list and what each one still needs.
 
@@ -293,18 +297,22 @@ structure."*
 | **M3** ✅ | Blunder RAG — hybrid search + reranking + evals |
 | **M4** ✅ | Player model — motifs, weakness report |
 | **M5** ✅ | Drill agent + MCP server — 21 engine-verified puzzles |
-| **M6** ✅ | Web app — FastAPI, 5 pages, JSON API, eval dashboard |
+| **M6** ✅ | Web app — FastAPI, 5 pages, JSON API, eval dashboard — [live](https://blunderchess.onrender.com) |
+| M7 | Player replica bot — book + Maia band + matched error rate |
 
 ## Notes
 
 - SQLite for local development. The schema is written to map onto Postgres +
   pgvector at M3; the swap point is `src/blunderchess/db.py`.
 - `data/pgn/*.pgn` is gitignored — your games stay on your machine.
-- The public demo is a Docker Space on Hugging Face. `scripts/deploy_space.py`
-  uploads a sanitised copy of the database (`data/demo.db`, drill attempts
-  cleared) as LFS; the 24 MB file and the PGNs never enter Git.
+- The public demo is a Render free web service. The repo contains `render.yaml`;
+  builds download the demo database from the `demo-m6-db` GitHub release. The
+  24 MB file and the PGNs never enter Git.
 - The demo database is shared and writable: solving a puzzle moves the public
   progress counters. That is a demo trade-off, not a multi-user design.
+- The free instance sleeps after 15 idle minutes; cold wake is ~1 min and the
+  first semantic query after a cold start loads MiniLM (~80 s on the 0.1 CPU
+  tier). Search then runs in ~0.2 s.
 
 ## License
 
