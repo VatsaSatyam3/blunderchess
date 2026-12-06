@@ -28,10 +28,10 @@ Every feature below is plumbing for that sentence.
 | F3 | Engine evaluation | "what are the best moves here?" | **shipped** | M1 | — |
 | F4 | Blunder review | "where did I go wrong in this game?" | **shipped** | M2 | — |
 | F5 | Upload a PGN and ask | "here's tonight's game, review it" | **shipped** | M2.5 | — |
-| F6 | Puzzles from your blunders | "give me puzzles from these mistakes" | planned | M5 | unique-solution check |
+| F6 | Puzzles from your blunders | "give me puzzles from these mistakes" | **shipped (v1)** | M5 | 10% yield, engine-verified |
 | F7 | Semantic search over mistakes | "queen-side attacks I mishandled" | **shipped (v1)** | M3 | deeper motive queries need more motifs |
 | F8 | Weakness report | "what are my top 3 weaknesses?" | **shipped (v1)** | M4 | — |
-| F9 | Drill loop / MCP server | "turn that blunder into a drill" | planned | M5 | MCP tools |
+| F9 | Drill loop / MCP server | "turn that blunder into a drill" | next | M5 | MCP tools |
 | F10 | Web app | "let a friend try it" | planned | M6 | deploy |
 | F11 | Player replica bot | "make a bot that plays like this player" | **research** | M7 | training data volume |
 
@@ -73,48 +73,73 @@ That is M3's retrieval layer, not a data problem.
 
 ## F6 — Puzzles generated from your own blunders
 
+**Shipped (v1)**
+
 The feature that makes this different from a tactics app: the puzzle is a
 position **you** actually reached, and the solution is the move **you** missed.
 
-**Why a blunder is not automatically a puzzle**
+```bash
+# build: depth 18, multipv 3, resumable
+python3 scripts/build_puzzles.py --limit 20   # taste the yield first
+python3 scripts/build_puzzles.py
 
-A mistake can be a puzzle only if:
-
-1. There is **one** clearly best move — the second-best must be worse by a real
-   margin (start with 150 cp), otherwise "find the move" has several answers.
-2. The best move is **findable**, not a 20-move deep computer resource.
-3. The opponent has a **forced or near-forced reply**, so the solution line is
-   deterministic.
-4. It isn't a position where you were already lost — a puzzle should have
-   something to save.
-
-**How it reuses what exists**
-
-You already store `score_before`, `best_uci`, `cost`, `fen`, `phase` for every
-flagged move. The only new work is asking for `multipv=3` on candidate
-positions — you already have `multipv` in `engine.analyse`.
-
-```text
-blunders table  ──►  candidate positions (cost >= 150)
-                        │
-                        ├─ multipv 3, depth >= 18
-                        ├─ gap(best, 2nd) >= 150 cp   ──► keep
-                        ├─ replay best line 2 plies   ──► forced reply?
-                        └─ emit puzzle: FEN, solution SAN, motif tag
+# drill
+python3 scripts/puzzles.py --list
+python3 scripts/puzzles.py --show                # random puzzle, board rendered
+python3 scripts/puzzles.py --solve 6ada --move "Rd8#"
+python3 scripts/puzzles.py --give-up 6ada
 ```
 
-**Yield estimate** (to be measured, not assumed): 767 games ≈ 30k moves.
-At depth 12 you averaged ~3 mistakes + ~8 inaccuracies per game, so expect
-roughly 500–2000 flagged moves, of which maybe 10–20% survive filtering —
-**~100–300 real puzzles from your own games.** That is a genuinely useful set.
+**Why a blunder is not automatically a puzzle**
 
-**Acceptance criteria**
+A flagged move becomes a puzzle only if it passes four gates:
 
-- Every puzzle has exactly one move that passes the gap test at depth ≥ 18.
-- Replaying the solution never leaves the opponent with two equal replies.
-- Puzzles carry `phase` and a motif tag (fork, pin, missed capture, …) where one
-  can be detected.
-- Duplicate positions (same `position_key`) collapse to one puzzle.
+| Gate | Rule | Why |
+|---|---|---|
+| Not lost | deep score ≥ −300 cp | There must be something to save |
+| Unique | multipv=3, gap(best, 2nd) ≥ 150 cp | Otherwise several answers are defensible |
+| Forced reply | after the solution, opponent's gap ≥ 100 cp (or one legal move) | The line must be deterministic |
+| Real mistake | cost ≥ 150 cp | Inaccuracies are too small to feel like puzzles |
+
+```text
+blunders (cost >= 150)
+        │
+        ├─ cached depth-12 score < -300  ──► reject free, no engine call
+        ├─ depth 18, multipv 3
+        ├─ gap(best, 2nd) >= 150 cp      ──► else reject "no_gap"
+        ├─ depth 18, multipv 2 after best ──► else reject "ambiguous_reply"
+        └─ keep: FEN, solution, full PV, gap, motif, phase
+```
+
+**Measured yield (do not guess this)**
+
+208 candidates → **21 puzzles (10.1%)** in 13m27s. Rejections:
+
+| Verdict | Count | Share |
+|---|---|---|
+| `no_gap` (several equal moves) | 104 | 50% |
+| `lost` (already −3 or worse) | 42 | 20% |
+| `ambiguous_reply` | 41 | 20% |
+| **kept** | **21** | **10%** |
+
+That is inside the 10–20% estimate. Scaled to all 767 stored games it predicts
+roughly 300 puzzles. The 21 span every motif: allowed mate 6, missed capture 4,
+allowed fork 3, hanging piece 2, none 6; 15 middlegame, 5 endgame, 1 opening.
+
+**Two design notes worth keeping**
+
+1. Candidates are ranked by *promise*, not cost. The ten most expensive moves
+   produced **zero** puzzles: the worst blunders usually happen in positions
+   already lost or already hopeless, where every move is equally bad.
+2. A free pre-filter uses the cached depth-12 score to reject lost positions
+   before paying for a depth-18 analysis. That saved ~40 engine calls.
+
+**Acceptance criteria — all met**
+
+- ✅ Every puzzle has exactly one move that passes the gap test at depth ≥ 18.
+- ✅ Replaying the solution leaves the opponent with one good reply (or mate).
+- ✅ Puzzles carry `phase` and a motif tag where one was detected.
+- ✅ Duplicate positions collapse: `id = sha1(normalised FEN)[:10]`.
 
 ---
 

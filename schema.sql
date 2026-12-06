@@ -105,6 +105,41 @@ CREATE TABLE IF NOT EXISTS blunder_motifs (
 
 CREATE INDEX IF NOT EXISTS idx_motifs_motif ON blunder_motifs(motif);
 
+-- M5: puzzles carved from your own blunders.
+--
+-- `id` is the normalised FEN, so the same position reached in two games is one
+-- puzzle. `line_uci` is the engine's principal variation, not a guess.
+CREATE TABLE IF NOT EXISTS puzzles (
+    id           TEXT PRIMARY KEY,
+    game_id      TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    ply          INTEGER NOT NULL,
+    fen          TEXT NOT NULL,
+    solution_uci TEXT NOT NULL,
+    solution_san TEXT NOT NULL,
+    line_uci     TEXT NOT NULL,
+    gap_cp       INTEGER NOT NULL,
+    mate_in      INTEGER,
+    motif        TEXT,
+    phase        TEXT,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_puzzles_game ON puzzles(game_id);
+
+-- Every candidate the factory looked at, kept or rejected, so a long build can
+-- resume and so the yield rate is measurable instead of a guess.
+CREATE TABLE IF NOT EXISTS puzzle_attempts (
+    game_id    TEXT NOT NULL,
+    ply        INTEGER NOT NULL,
+    depth      INTEGER NOT NULL,
+    verdict    TEXT NOT NULL,
+    gap_cp     INTEGER,
+    reason     TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (game_id, ply, depth),
+    FOREIGN KEY (game_id, ply) REFERENCES blunders(game_id, ply) ON DELETE CASCADE
+);
+
 -- M3: bookkeeping for batch review, so a long run can resume and report coverage.
 CREATE TABLE IF NOT EXISTS reviews (
     game_id     TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,

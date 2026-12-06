@@ -42,6 +42,7 @@ class EvalLine:
     uci: str
     score_cp: int | None
     mate_in: int | None
+    pv: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -174,7 +175,15 @@ def analyse_local(
         pv = info.get("pv") or []
         if not pv:
             continue
-        lines.append(EvalLine(rank, pv[0].uci(), score_cp, mate_in))
+        lines.append(
+            EvalLine(
+                rank,
+                pv[0].uci(),
+                score_cp,
+                mate_in,
+                tuple(move.uci() for move in pv),
+            )
+        )
 
     return Analysis(position_key(board), depth, "stockfish", tuple(lines))
 
@@ -192,7 +201,13 @@ def parse_cloud(payload: dict, key: str, multipv: int) -> Analysis:
         if not moves:
             continue
         lines.append(
-            EvalLine(rank, moves[0], pv.get("cp"), pv.get("mate"))
+            EvalLine(
+                rank,
+                moves[0],
+                pv.get("cp"),
+                pv.get("mate"),
+                tuple(moves),
+            )
         )
     return Analysis(key, depth, "lichess-cloud", tuple(lines))
 

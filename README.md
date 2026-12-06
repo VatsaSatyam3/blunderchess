@@ -5,7 +5,8 @@
 An AI-powered chess training system that turns your own blunders into drills. The
 engine is the oracle; the AI is the interface.
 
-**Status:** M4 complete — player model. See [`FEATURES.md`](FEATURES.md) for
+**Status:** M5 in progress — puzzle factory shipped; drill agent + MCP next.
+See [`FEATURES.md`](FEATURES.md) for
 the full feature list and what each one still needs.
 
 ## Why this exists
@@ -176,6 +177,30 @@ capped at 10 pawns so one mate swing cannot define a season. On the 50-game
 sample the headline is `allowed mate` (30), `hanging piece` (59),
 `missed capture` (95) and `allowed fork` (64).
 
+## Drill your own mistakes
+
+A blunder becomes a puzzle only if it passes four engine gates: you were not
+already lost (≥ −3), the best move beats the second by ≥ 150 cp at depth 18,
+the opponent's reply is near-forced, and the move cost at least 150 cp.
+
+```bash
+# carve the puzzles (resumable; rejections are recorded per depth)
+python3 scripts/build_puzzles.py --limit 20
+python3 scripts/build_puzzles.py
+
+# drill
+python3 scripts/puzzles.py --list
+python3 scripts/puzzles.py --show                 # random, board rendered
+python3 scripts/puzzles.py --solve 6ada --move "Rd8#"
+python3 scripts/puzzles.py --give-up 6ada
+```
+
+Measured on 50 reviewed games: **208 candidates → 21 puzzles (10.1%)** in
+13m27s. Half were rejected for having several equally good moves, 20% because
+the position was already lost, 20% because the opponent had two replies. The
+ten most expensive moves produced zero puzzles — the worst blunders tend to
+happen when everything is already bad.
+
 ## Data model (M0)
 
 ```text
@@ -197,7 +222,7 @@ structure."*
 | **M2** ✅ | Blunder review v1 — verified report |
 | **M3** ✅ | Blunder RAG — hybrid search + reranking + evals |
 | **M4** ✅ | Player model — motifs, weakness report |
-| M5 | Training agent + MCP server |
+| M5 | Drill agent + MCP server — puzzle factory ✅ |
 | M6 | Web app, deploy, eval dashboard |
 
 ## Notes

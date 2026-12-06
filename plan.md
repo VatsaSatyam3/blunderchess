@@ -70,7 +70,7 @@ flowchart TB
 | **M2** | Blunder review v1 ✅ | PGN in, ranked list of *your* mistakes out; you learn something from your last tournament game |
 | **M3** | Blunder RAG ✅ | Hybrid search + reranking + eval set; hit@10 0.95, small-set recall@10 0.84 |
 | M4 | Player model ✅ | Motifs + cost-weighted profile; it names your top weaknesses from 555 labelled moves |
-| M5 | Drill agent + puzzle factory + MCP | "Turn that blunder into a puzzle" end to end; puzzles are engine-verified, tools callable from OpenCode |
+| M5 | Drill agent + puzzle factory + MCP | Puzzle factory ✅: 21 engine-verified puzzles from 208 candidates (10%). Drill agent + MCP tools next |
 | M6 | Web app + deploy | Someone other than you can use it |
 | M7 | Player replica bot | Upload a player's games, get a bot that opens like them and errs like them; move-agreement beats a rating-band baseline on held-out games |
 
@@ -114,6 +114,8 @@ highest-leverage artefact in the project.
 | Player bot | Hybrid: opening book + Maia rating band + matched error rate | A per-player neural clone needs 5k+ games; 767 overfits. Hybrid is honest and shippable |
 | Reranking | Built, but off by default | The eval says it lowers MRR@10 (0.90 → 0.78) and hit@10 (0.95 → 0.89) on this corpus. Enable per query only if that changes |
 | Motifs | Static detection, conservative rules | No model guesses; a wrong label poisons retrieval and the weakness report. "Allowed fork" needed an undefended heavy target plus check to drop from 74% to 12% of moves |
+| Puzzle gates | Gap ≥150 cp, reply gap ≥100 cp, score ≥ −300 | Measured 10% yield on 208 candidates. Tighter gates reject ambiguity rather than ship a bad puzzle |
+| Puzzle ranking | Playable position first, cost second | The ten most expensive blunders produced zero puzzles: they happen when the game is already lost |
 
 ## Current phase
 
@@ -127,9 +129,6 @@ M2 complete: `blunders.py` replays a stored game, computes
 `cost = score_before + score_after` at every ply, and classifies the loss as
 inaccuracy (50+), mistake (150+) or blunder (300+). One game at depth 12 takes
 about 17s. 43 tests total.
-
-Next: M4 — player model. The full feature list, including the puzzle factory
-(M5) and the player replica bot (M7), lives in `FEATURES.md`.
 
 F5 shipped early: `review_game.py --pgn <file>` ingests and reviews a PGN in one
 command, so a game no longer has to be imported before it can be analysed.
@@ -151,5 +150,14 @@ Motifs are now part of each retrieval document, so `search.py "hanging piece"`
 returns real hits instead of weak vector guesses. 121 fast tests, 21 opt-in
 embedding tests.
 
-Next: M5 — puzzle factory + drill agent + MCP server. The full feature list,
-including the player replica bot (M7), lives in `FEATURES.md`.
+M5 started: the puzzle factory is shipped. `puzzles.py` applies four
+engine-checked gates (not lost, unique best move at depth 18, forced reply,
+cost >= 150) to every flagged move. On 208 candidates it kept 21 puzzles
+(10.1%) in 13m27s; rejections are stored in `puzzle_attempts`, so the build is
+resumable and the yield is measured. The ten most expensive moves produced zero
+puzzles, which is why candidates are ranked by playable score first and cost
+second. `puzzles.py --list/--show/--solve` drives them from the terminal.
+
+Next: the drill agent + MCP server — expose analysis, search, weakness and
+puzzle tools so OpenCode can run a session end to end. The player replica bot
+(M7) remains in `FEATURES.md`.
