@@ -5,8 +5,8 @@
 An AI-powered chess training system that turns your own blunders into drills. The
 engine is the oracle; the AI is the interface.
 
-**Status:** M5 complete — puzzle factory, drill loop and MCP server.
-See [`FEATURES.md`](FEATURES.md) for
+**Status:** M6 built — web app, JSON API and eval dashboard. M5 is complete:
+puzzle factory, drill loop and MCP server. See [`FEATURES.md`](FEATURES.md) for
 the full feature list and what each one still needs.
 
 ## Why this exists
@@ -205,6 +205,35 @@ the position was already lost, 20% because the opponent had two replies. The
 ten most expensive moves produced zero puzzles — the worst blunders tend to
 happen when everything is already bad.
 
+## Try it in the browser
+
+```bash
+python3 scripts/web.py                    # http://127.0.0.1:8000
+python3 scripts/web.py --reload           # development
+```
+
+The app is FastAPI + Jinja templates + vanilla JS. There is no front-end build
+step, and no model in the request path: pages call the same `service.py`
+functions as the CLIs and the MCP server.
+
+| Page | What it shows |
+|---|---|
+| `/` | Corpus counts, weakness bars, recent blunders, puzzle preview |
+| `/drill` | Click-to-move board, SAN/UCI input, hint, give up, progress |
+| `/blunders` | Hybrid / keyword / vector search over flagged moves |
+| `/puzzles` | Catalogue filtered by motif and phase — never solutions |
+| `/eval` | Metrics from `data/eval.json` |
+
+The JSON API mirrors the MCP tools (`/api/puzzles/next`, `/check`,
+`/give-up`, `/api/search`, `/api/weaknesses`, `/api/progress`, `/api/stats`).
+Boards are rendered server-side from the FEN, so the client never parses chess.
+
+Deploy the Docker Space with:
+
+```bash
+python3 scripts/deploy_space.py --wait
+```
+
 ## Use it from an agent (MCP)
 
 `scripts/mcp_server.py` is a dependency-free MCP server over stdio. It exposes
@@ -263,13 +292,18 @@ structure."*
 | **M3** ✅ | Blunder RAG — hybrid search + reranking + evals |
 | **M4** ✅ | Player model — motifs, weakness report |
 | **M5** ✅ | Drill agent + MCP server — 21 engine-verified puzzles |
-| M6 | Web app, deploy, eval dashboard |
+| **M6** ✅ | Web app — FastAPI, 5 pages, JSON API, eval dashboard |
 
 ## Notes
 
 - SQLite for local development. The schema is written to map onto Postgres +
   pgvector at M3; the swap point is `src/blunderchess/db.py`.
 - `data/pgn/*.pgn` is gitignored — your games stay on your machine.
+- The public demo is a Docker Space on Hugging Face. `scripts/deploy_space.py`
+  uploads a sanitised copy of the database (`data/demo.db`, drill attempts
+  cleared) as LFS; the 24 MB file and the PGNs never enter Git.
+- The demo database is shared and writable: solving a puzzle moves the public
+  progress counters. That is a demo trade-off, not a multi-user design.
 
 ## License
 

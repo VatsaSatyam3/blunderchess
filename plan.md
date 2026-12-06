@@ -71,7 +71,7 @@ flowchart TB
 | **M3** | Blunder RAG ✅ | Hybrid search + reranking + eval set; hit@10 0.95, small-set recall@10 0.84 |
 | M4 | Player model ✅ | Motifs + cost-weighted profile; it names your top weaknesses from 555 labelled moves |
 | M5 | Drill agent + puzzle factory + MCP | ✅ 21 engine-verified puzzles (10% yield), drill loop, 7 MCP tools |
-| M6 | Web app + deploy | Someone other than you can use it |
+| M6 | Web app + deploy | ✅ FastAPI + Jinja app, eval dashboard, Docker Space; deploy needs a Hugging Face write token |
 | M7 | Player replica bot | Upload a player's games, get a bot that opens like them and errs like them; move-agreement beats a rating-band baseline on held-out games |
 
 ## Curriculum mapping
@@ -116,6 +116,9 @@ highest-leverage artefact in the project.
 | Motifs | Static detection, conservative rules | No model guesses; a wrong label poisons retrieval and the weakness report. "Allowed fork" needed an undefended heavy target plus check to drop from 74% to 12% of moves |
 | Puzzle gates | Gap ≥150 cp, reply gap ≥100 cp, score ≥ −300 | Measured 10% yield on 208 candidates. Tighter gates reject ambiguity rather than ship a bad puzzle |
 | Puzzle ranking | Playable position first, cost second | The ten most expensive blunders produced zero puzzles: they happen when the game is already lost |
+| Web stack | FastAPI + Jinja + vanilla JS, no build step | One process, one service layer shared with the CLIs; boards are HTML rendered from the FEN, so no chessboard dependency |
+| Web API shape | JSON endpoints mirror MCP tools | An agent, a browser and a terminal must not disagree about a puzzle |
+| Hosting | Docker Space on Hugging Face | Free CPU tier, LFS for the 24 MB demo DB, and the account was already authenticated. Render/Fly need new accounts and CLIs |
 
 ## Current phase
 
@@ -168,5 +171,18 @@ responses never include the solution, and the model is never asked to grade a
 move — `check_move` compares UCI strings against the stored Stockfish answer.
 The fast suite is now 198 tests (154 + 44), none of which start an engine.
 
-Next: M6 — web app, deploy, eval dashboard. The player replica bot (M7)
-remains in `FEATURES.md`.
+M6 built: `web/` is a FastAPI app with five server-rendered pages (dashboard,
+drill, search, puzzles, eval) and a JSON API that mirrors the MCP tools. The
+drill board is 64 HTML squares rendered from the FEN; click-to-move, SAN/UCI
+input, promotion picker, hint and give-up all hit the same `service.py`
+functions as the terminal. Two deliberate choices: the client never parses a
+FEN (the server sends a display board, before and after the solution), and the
+reveal path hides solutions until a legal attempt is made. 19 HTTP tests run
+with a temp DB and no engine or embedding model. `scripts/deploy_space.py`
+stages only what the image needs and uploads a 24 MB demo DB as LFS; the local
+database and PGNs stay out of Git. Browser verification: dashboard renders 7
+boards, drill loads a puzzle and rejects an illegal move without recording it,
+keyword search returns 8 hits in 0.00s.
+
+Next: complete the public deploy (needs a Hugging Face write token). The player
+replica bot (M7) remains in `FEATURES.md`.

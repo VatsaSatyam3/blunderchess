@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "_macros.html" import board, kind_badge %}
+{% block title %}Search — BlunderChess{% endblock %}
+
+{% block body %}
+<section class="wrap page-head">
+  <div>
+    <p class="eyebrow">Hybrid retrieval</p>
+    <h1>Search your mistakes.</h1>
+    <p class="lede small">BM25 catches the words you type. Embeddings catch the meaning. Reciprocal rank fusion joins them.</p>
+  </div>
+</section>
+
+<section class="wrap">
+  <form class="search-form" method="get" action="/blunders">
+    <input type="search" name="q" value="{{ q }}" placeholder="hanging pieces, endgame collapses, forks I allowed…" autofocus>
+    <select name="mode" aria-label="search mode">
+      {% for option in modes %}
+      <option value="{{ option }}" {{ 'selected' if option == mode else '' }}>{{ option }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="submit">Search</button>
+  </form>
+  <p class="muted small search-note">
+    {% if q %}
+      mode <code>{{ mode }}</code> · {{ hits | length }} results{% if elapsed is not none %} · {{ "%.2f" | format(elapsed) }}s{% endif %}
+    {% else %}
+      Ask in plain language. The corpus is one document per flagged move.
+    {% endif %}
+  </p>
+</section>
+
+{% if error %}
+<section class="wrap">
+  <div class="panel error-panel">Search failed: {{ error }}</div>
+</section>
+{% endif %}
+
+{% if hits %}
+<section class="wrap results">
+  {% for hit in hits %}
+  <article class="hit">
+    {{ board(hit.board, mini=true) }}
+    <div class="hit-body">
+      <p class="eyebrow">{{ hit.phase }} · {{ (hit.cost / 100) | round(1) }} pawns</p>
+      <p class="hit-text">{{ hit.text }}</p>
+      <p class="muted small">
+        {{ hit.white }} vs {{ hit.black }} · {{ hit.played_on }} · doc {{ hit.doc_id }}
+      </p>
+      <div class="hit-actions">
+        {{ kind_badge(hit.kind) }}
+        <a class="link" href="/puzzles?motif={{ hit.kind }}">related puzzles →</a>
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</section>
+{% elif q and not error %}
+<section class="wrap">
+  <div class="panel empty-panel">
+    <p><strong>No matches.</strong> Try “hanging piece”, “endgame blunder”, or a phase name.</p>
+  </div>
+</section>
+{% endif %}
+
+{% if recent %}
+<section class="wrap section">
+  <div class="panel-head">
+    <h2>Latest flagged moves</h2>
+    <span class="muted">search above to explore the whole corpus</span>
+  </div>
+  <div class="results">
+    {% for item in recent %}
+    <article class="hit">
+      {{ board(item.board, mini=true) }}
+      <div class="hit-body">
+        <p class="eyebrow">{{ item.phase }} · {{ (item.cost / 100) | round(1) }} pawns</p>
+        <p class="hit-text">
+          Played <strong>{{ item.san }}</strong> against
+          {{ item.game.white if item.game.black == 'SpartanV333' else item.game.black }}.
+          {% if item.motifs %}<span class="muted">Motif: {{ item.motifs }}.</span>{% endif %}
+        </p>
+        <p class="muted small">{{ item.game.white }} vs {{ item.game.black }} · {{ item.game.played_on }}</p>
+        {{ kind_badge(item.kind) }}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,37 @@
+{% macro board(data, id='', interactive=false, mini=false) %}
+<div class="board{% if interactive %} interactive{% endif %}{% if mini %} mini{% endif %}"
+     {% if id %}id="{{ id }}"{% endif %}>
+  {% for s in data.squares %}
+  <div class="sq {{ 'dark' if s.dark else 'light' }}"
+       data-square="{{ s.name }}"
+       data-color="{{ s.color or '' }}"
+       data-type="{{ s.type or '' }}">
+    {% if s.glyph %}<span class="piece {{ s.color }}">{{ s.glyph }}</span>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro kind_badge(kind) %}
+<span class="badge badge-{{ kind }}">{{ kind }}</span>
+{% endmacro %}
+
+{% macro weakness_bars(buckets, limit=5) %}
+{% set top = buckets[:limit] %}
+{% if top %}
+  {% set max_cost = top[0].cost if top[0].cost > 0 else 1 %}
+  <ul class="bars">
+    {% for bucket in top %}
+    <li>
+      <div class="bar-head">
+        <span>{{ bucket.label }}</span>
+        <span class="muted">{{ bucket.count }} moves · {{ (bucket.cost / 100) | round(1) }} pawns</span>
+      </div>
+      <div class="bar-track"><span style="width: {{ (100 * bucket.cost / max_cost) | round(1) }}%"></span></div>
+    </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="muted">No tagged blunders yet — review a game first.</p>
+{% endif %}
+{% endmacro %}

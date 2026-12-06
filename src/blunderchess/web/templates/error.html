@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ status }} — BlunderChess{% endblock %}
+{% block body %}
+<section class="wrap error-page">
+  <p class="eyebrow">{{ status }}</p>
+  <h1>{{ message }}</h1>
+  <p class="lede small">The board is still there. Try another position.</p>
+  <div class="cta-row">
+    <a class="btn" href="/drill">Back to drilling</a>
+    <a class="btn ghost" href="/">Dashboard</a>
+  </div>
+</section>
+{% endblock %}

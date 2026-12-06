@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Eval — BlunderChess{% endblock %}
+
+{% block body %}
+<section class="wrap page-head">
+  <div>
+    <p class="eyebrow">Measured, not claimed</p>
+    <h1>Retrieval evaluation.</h1>
+    <p class="lede small">
+      Ground truth is SQL, not vibes: each query maps to a predicate, so the
+      relevant set is objective and repeatable. Recall is capped by set size;
+      hit@k is the fair success metric.
+    </p>
+  </div>
+</section>
+
+{% if metrics %}
+<section class="wrap">
+  <div class="stat-grid four">
+    <div class="stat-card"><span class="stat-label">Labelled queries</span><strong>{{ metrics.cases }}</strong><span class="muted">of {{ metrics.total_cases }} built</span></div>
+    <div class="stat-card"><span class="stat-label">Documents</span><strong>{{ stats.counts.documents }}</strong><span class="muted">one per flagged move</span></div>
+    <div class="stat-card"><span class="stat-label">Cutoff</span><strong>@{{ metrics.k }}</strong><span class="muted">top-k retrieved</span></div>
+    <div class="stat-card"><span class="stat-label">Generated</span><strong class="stat-date">{{ metrics.generated_at[:10] }}</strong><span class="muted">UTC</span></div>
+  </div>
+
+  <div class="panel table-panel">
+    <table class="metrics">
+      <thead>
+        <tr>
+          <th>Mode</th>
+          <th>Recall@{{ metrics.k }}</th>
+          <th>Precision@{{ metrics.k }}</th>
+          <th>MRR@{{ metrics.k }}</th>
+          <th>Hit@{{ metrics.k }}</th>
+          <th>Small-set recall</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for name, row in metrics.modes.items() %}
+        <tr class="{{ 'winner' if name == 'hybrid' else '' }}">
+          <td><code>{{ name }}</code>{% if name == 'hybrid' %}<span class="tag">deployed</span>{% endif %}</td>
+          <td>{{ "%.3f" | format(row.summary.recall) }}</td>
+          <td>{{ "%.3f" | format(row.summary.precision) }}</td>
+          <td>{{ "%.3f" | format(row.summary.mrr) }}</td>
+          <td>{{ "%.3f" | format(row.summary.hit) }}</td>
+          <td>{{ "%.3f" | format(row.small_recall) if row.small_recall is not none else '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted small">
+      The cross-encoder reranker is built but off by default: on this corpus it
+      lowered MRR and hit@10. Keeping it visible in the table is more honest
+      than deleting a result that did not help.
+    </p>
+  </div>
+
+  <div class="panel code-panel">
+    <p class="eyebrow">Reproduce</p>
+    <pre><code>python3 scripts/eval_search.py --json data/eval.json</code></pre>
+    <p class="muted small">Read from <code>{{ path }}</code>. Rebuild the index first if the corpus changed.</p>
+  </div>
+</section>
+{% else %}
+<section class="wrap">
+  <div class="panel empty-panel">
+    <p><strong>No saved evaluation yet.</strong></p>
+    <p class="muted">Run the command below, then reload this page.</p>
+    <pre><code>./.venv/bin/python scripts/eval_search.py --json data/eval.json</code></pre>
+    {% if error %}<p class="muted small">{{ error }}</p>{% endif %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

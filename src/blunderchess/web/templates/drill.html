@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Drill — BlunderChess{% endblock %}
+
+{% block body %}
+<section class="wrap page-head">
+  <div>
+    <p class="eyebrow">Your own positions</p>
+    <h1>Drill the move you missed.</h1>
+    <p class="lede small">Click a piece, then its destination — or type SAN/UCI. Answers come from the stored Stockfish solution.</p>
+  </div>
+  <div class="filters">
+    <label>Motif
+      <select id="filter-motif">
+        <option value="">any</option>
+        {% for motif in motifs %}<option value="{{ motif }}">{{ motif }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Phase
+      <select id="filter-phase">
+        <option value="">any</option>
+        {% for phase in phases %}<option value="{{ phase }}">{{ phase }}</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+</section>
+
+<section class="wrap drill-grid">
+  <div class="panel board-panel">
+    <div id="drill-board" class="board interactive" aria-label="Chess puzzle board"></div>
+    <div class="board-foot">
+      <span id="turn-label" class="pill">loading</span>
+      <span id="selection-label" class="muted small">select a piece</span>
+    </div>
+  </div>
+
+  <aside class="panel drill-side">
+    <div class="puzzle-head">
+      <p class="eyebrow" id="puzzle-meta">fetching a puzzle…</p>
+      <h2 id="puzzle-title">BlunderChess</h2>
+      <p class="muted small" id="puzzle-source"></p>
+    </div>
+
+    <div id="result" class="result" hidden>
+      <p id="result-title" class="result-title"></p>
+      <p id="result-message" class="result-message"></p>
+      <p id="result-line" class="result-line"></p>
+    </div>
+
+    <div class="field">
+      <label for="move-input">Your move</label>
+      <div class="input-row">
+        <input id="move-input" type="text" placeholder="Nf3 or g1f3" autocomplete="off" spellcheck="false">
+        <select id="promotion" aria-label="promotion piece" title="Promotion piece">
+          <option value="q">♛</option>
+          <option value="r">♜</option>
+          <option value="b">♝</option>
+          <option value="n">♞</option>
+        </select>
+        <button id="check" class="btn">Check</button>
+      </div>
+    </div>
+
+    <div class="action-row">
+      <button id="hint" class="btn ghost">Hint</button>
+      <button id="giveup" class="btn ghost">Give up</button>
+      <button id="next" class="btn" hidden>Next puzzle →</button>
+    </div>
+
+    <div class="progress-block">
+      <div class="bar-head">
+        <span>Puzzle progress</span>
+        <span id="progress-text" class="muted">—</span>
+      </div>
+      <div class="bar-track"><span id="progress-fill" style="width: 0%"></span></div>
+    </div>
+
+    <p class="muted small rule">
+      One attempt per puzzle. A typo is free; a legal wrong move is recorded and
+      reveals the line. Nothing on this page is graded by a language model.
+    </p>
+  </aside>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', path='drill.js') }}" defer></script>
+{% endblock %}

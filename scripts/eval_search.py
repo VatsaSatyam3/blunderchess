@@ -10,11 +10,14 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 
 from blunderchess.db import DEFAULT_DB, init_db  # noqa: E402
 from blunderchess.evaluation import CASES, evaluate, summarise  # noqa: E402
@@ -25,6 +28,13 @@ def main() -> int:
     parser.add_argument("--db", default=str(DEFAULT_DB))
     parser.add_argument("--k", type=int, default=10)
     parser.add_argument("--verbose", action="store_true", help="per-query breakdown")
+    parser.add_argument(
+        "--json",
+        nargs="?",
+        const=str(ROOT / "data" / "eval.json"),
+        metavar="PATH",
+        help="also write machine-readable metrics (default data/eval.json)",
+    )
     args = parser.parse_args()
 
     conn = init_db(args.db)
@@ -77,6 +87,32 @@ def main() -> int:
         f"{len(used)}/{len(CASES)} cases had relevant documents, {elapsed:.1f}s"
     )
     print("recall@k is capped by relevant-set size; hit@k is the fair success metric.")
+
+    if args.json:
+        modes = {}
+        for name, rows in results.items():
+            subset = [row for row in rows if row["relevant"] <= args.k]
+            modes[name] = {
+                "summary": summarise(rows),
+                "small_recall": (
+                    sum(row["recall"] for row in subset) / len(subset)
+                    if subset
+                    else None
+                ),
+                "small_cases": len(subset),
+            }
+        payload = {
+            "k": args.k,
+            "cases": len(used),
+            "total_cases": len(CASES),
+            "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "modes": modes,
+        }
+        path = Path(args.json)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, indent=2) + "\n")
+        print(f"wrote {path}")
+
     conn.close()
     return 0
 

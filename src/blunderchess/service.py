@@ -333,8 +333,20 @@ def check_move(
         )
         conn.commit()
 
+    after_fen = row["fen"]
+    try:
+        solution = chess.Move.from_uci(row["solution_uci"])
+    except ValueError:
+        solution = None
+    if solution is not None and solution in board.legal_moves:
+        after = board.copy(stack=False)
+        after.push(solution)
+        after_fen = after.fen()
+
     result = {
         "puzzle_id": row["id"],
+        "fen": row["fen"],
+        "after_fen": after_fen,
         "correct": correct,
         "played": board.san(parsed),
     }
@@ -360,6 +372,14 @@ def give_up(conn: sqlite3.Connection, puzzle_id: str) -> dict:
     result["solution_uci"] = row["solution_uci"]
     result["line_uci"] = row["line_uci"]
     result["line_san"] = san_line(row["fen"], row["line_uci"])
+    try:
+        solution = chess.Move.from_uci(row["solution_uci"])
+    except ValueError:
+        solution = None
+    board = chess.Board(row["fen"])
+    if solution is not None and solution in board.legal_moves:
+        board.push(solution)
+        result["after_fen"] = board.fen()
     return result
 
 
@@ -380,3 +400,59 @@ def get_progress(conn: sqlite3.Connection) -> dict:
         "solved": solved,
         "remaining": max(0, total - solved),
     }
+
+
+def get_stats(conn: sqlite3.Connection) -> dict:
+    """Corpus and drill totals for the dashboard."""
+    counts = {}
+    for table in ("games", "plies", "positions", "blunders", "documents", "puzzles"):
+        counts[table] = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+    kinds = {
+        row["kind"]: row["n"]
+        for row in conn.execute(
+            "SELECT kind, COUNT(*) AS n FROM blunders GROUP BY kind"
+        )
+    }
+    return {"counts": counts, "kinds": kinds, "drill": get_progress(conn)}
+
+
+def recent_blunders(conn: sqlite3.Connection, limit: int = 6) -> list[dict]:
+    """Newest flagged moves with the position *before* the move."""
+    limit = _clamp(limit, 1, MAX_K, "limit")
+    rows = conn.execute(
+        """
+        SELECT b.game_id, b.ply, b.kind, b.cost, b.san, b.best_uci, b.phase,
+               g.white, g.black, g.played_on, g.result,
+               COALESCE(prev_pos.fen, ?) AS fen,
+               (SELECT group_concat(m.motif, ', ')
+                  FROM blunder_motifs m
+                 WHERE m.game_id = b.game_id AND m.ply = b.ply) AS motifs
+        FROM blunders b
+        JOIN games g ON g.id = b.game_id
+        LEFT JOIN plies prev ON prev.game_id = b.game_id AND prev.ply = b.ply - 1
+        LEFT JOIN positions prev_pos ON prev_pos.key = prev.position_key
+        ORDER BY g.played_on DESC, b.cost DESC
+        LIMIT ?
+        """,
+        ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", limit),
+    ).fetchall()
+    return [
+        {
+            "game_id": row["game_id"],
+            "ply": row["ply"],
+            "kind": row["kind"],
+            "cost": row["cost"],
+            "san": row["san"],
+            "best_uci": row["best_uci"],
+            "phase": row["phase"],
+            "fen": row["fen"],
+            "motifs": row["motifs"],
+            "game": {
+                "white": row["white"],
+                "black": row["black"],
+                "played_on": row["played_on"],
+                "result": row["result"],
+            },
+        }
+        for row in rows
+    ]

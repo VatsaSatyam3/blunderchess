@@ -32,7 +32,7 @@ Every feature below is plumbing for that sentence.
 | F7 | Semantic search over mistakes | "queen-side attacks I mishandled" | **shipped (v1)** | M3 | deeper motive queries need more motifs |
 | F8 | Weakness report | "what are my top 3 weaknesses?" | **shipped (v1)** | M4 | — |
 | F9 | Drill loop / MCP server | "turn that blunder into a drill" | **shipped (v1)** | M5 | deterministic tools, no model in the loop |
-| F10 | Web app | "let a friend try it" | planned | M6 | deploy |
+| F10 | Web app | "let a friend try it" | **shipped (v1)** | M6 | deploy needs an HF write token |
 | F11 | Player replica bot | "make a bot that plays like this player" | **research** | M7 | training data volume |
 
 ---
@@ -247,6 +247,52 @@ wire, so every diagnostic goes to stderr.
 - ✅ Protocol errors, tool errors and transport failures are distinguishable.
 - ✅ 44 tests cover service, protocol and CLI; no network, no engine in the fast
   suite.
+
+---
+
+## F10 — Web app
+
+**Shipped (v1)**
+
+```bash
+python3 scripts/web.py                 # http://127.0.0.1:8000
+python3 scripts/web.py --reload
+```
+
+Three surfaces — CLI, MCP, browser — share `service.py`, so the same puzzle
+receives the same verdict everywhere. The browser adds what a terminal cannot:
+a clickable board and a weakness dashboard.
+
+| Page | Job |
+|---|---|
+| `/` | counts, weakness bars, recent blunders, puzzle preview |
+| `/drill` | click-to-move, SAN/UCI, hint, give-up, live progress |
+| `/blunders` | hybrid/keyword/vector search with mini boards |
+| `/puzzles` | filter by motif and phase; solutions stay hidden |
+| `/eval` | the retrieval table from `data/eval.json` |
+
+**Design decisions**
+
+1. **No chessboard dependency.** The server sends 64 squares with a glyph,
+   colour and piece type; the client only re-renders that JSON. Flipping for
+   Black is a server flag, not FEN parsing in JS.
+2. **Solutions reveal after one legal attempt.** `check` and `give-up` return
+   the line and the board *after* the best move; `next` and `list` never do.
+3. **No model in the request path.** Search loads MiniLM lazily and only when
+   the query needs it. Everything else is SQL and `python-chess`.
+4. **One app factory.** `create_app(db_path, eval_path)` lets tests point at a
+   temp database; `BLUNDERCHESS_DB` and `BLUNDERCHESS_EVAL` do the same in a
+   container.
+5. **Deploy is a script.** `scripts/deploy_space.py` stages 31 files (no PGNs,
+   no local DB), uploads the demo DB as LFS and can poll the Space build.
+
+**Acceptance criteria — all met**
+
+- ✅ Five pages render without JavaScript; the drill enhances them.
+- ✅ JSON errors use `{"error": ...}`, not an HTML traceback.
+- ✅ An illegal move returns 400 and records nothing.
+- ✅ `next_puzzle` has a board but no solution, hint names the motif only.
+- ✅ 19 HTTP tests run with no engine and no embedding model.
 
 ---
 

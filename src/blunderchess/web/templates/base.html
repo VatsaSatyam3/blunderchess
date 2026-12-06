@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}BlunderChess{% endblock %}</title>
+  <meta name="description" content="Engine-verified chess puzzles built from your own blunders.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♞</text></svg>">
+  <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark">♞</span>
+        <span>Blunder<span class="brand-accent">Chess</span></span>
+      </a>
+      <nav class="nav-links">
+        {% set path = request.url.path %}
+        <a href="/" class="{{ 'active' if path == '/' else '' }}">Dashboard</a>
+        <a href="/drill" class="{{ 'active' if path == '/drill' else '' }}">Drill</a>
+        <a href="/blunders" class="{{ 'active' if path == '/blunders' else '' }}">Search</a>
+        <a href="/puzzles" class="{{ 'active' if path == '/puzzles' else '' }}">Puzzles</a>
+        <a href="/eval" class="{{ 'active' if path == '/eval' else '' }}">Eval</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    {% block body %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <p><span class="brand-mark small">♞</span> BlunderChess — forge your way out of blunders.</p>
+      <p class="muted">Stockfish is the oracle. Every puzzle is engine-verified.</p>
+    </div>
+  </footer>
+
+  {% block scripts %}{% endblock %}
+</body>
+</html>

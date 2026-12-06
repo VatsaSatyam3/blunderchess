@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% from "_macros.html" import board, kind_badge, weakness_bars %}
+{% block title %}BlunderChess — forge your way out of blunders{% endblock %}
+
+{% block body %}
+<section class="hero wrap">
+  <div class="hero-copy">
+    <p class="eyebrow">Engine-verified chess training</p>
+    <h1>Forge your way out of <em>blunders.</em></h1>
+    <p class="lede">
+      Every puzzle is a position you actually reached — and the move Stockfish
+      says you missed. No scraped tactics. No model guessing.
+    </p>
+    <div class="cta-row">
+      <a class="btn" href="/drill">Start drilling</a>
+      <a class="btn ghost" href="/blunders">Search your blunders</a>
+    </div>
+    <p class="hero-stats muted">
+      {{ stats.counts.games }} games ·
+      {{ "{:,}".format(stats.counts.positions) }} positions ·
+      {{ stats.counts.blunders }} flagged moves ·
+      {{ stats.counts.puzzles }} puzzles
+    </p>
+  </div>
+
+  <div class="hero-art">
+    {% if hero %}
+      <div class="floating-board">
+        {{ board(hero.board) }}
+        <div class="board-tag">
+          <span class="pill">{{ hero.motif or 'puzzle' }}</span>
+          <span class="muted">{{ hero.side_to_move | title }} to move</span>
+        </div>
+      </div>
+    {% else %}
+      <div class="empty-art">♟</div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="wrap stat-grid">
+  <div class="stat-card">
+    <span class="stat-label">Games ingested</span>
+    <strong>{{ "{:,}".format(stats.counts.games) }}</strong>
+    <span class="muted">your own history, not a public set</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Moves reviewed</span>
+    <strong>{{ "{:,}".format(stats.counts.blunders) }}</strong>
+    <span class="muted">
+      {{ stats.kinds.get('blunder', 0) }} blunders ·
+      {{ stats.kinds.get('mistake', 0) }} mistakes
+    </span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Puzzles forged</span>
+    <strong>{{ stats.counts.puzzles }}</strong>
+    <span class="muted">one unique best move, verified at depth 18</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Drill progress</span>
+    <strong>{{ stats.drill.solved }}<span class="stat-of">/{{ stats.drill.puzzles }}</span></strong>
+    <span class="muted">{{ (stats.drill.accuracy * 100) | round(0) | int }}% accuracy</span>
+  </div>
+</section>
+
+<section class="wrap split">
+  <div class="panel">
+    <div class="panel-head">
+      <h2>Your recurring weaknesses</h2>
+      <a class="link" href="/blunders">explore →</a>
+    </div>
+    <p class="muted panel-sub">
+      Ranked by cost, capped at 10 pawns per move, so one mate swing cannot
+      define a season.
+    </p>
+    {{ weakness_bars(profile.headline, 5) }}
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <h2>How the loop works</h2>
+    </div>
+    <ol class="steps">
+      <li><span>01</span><div><strong>Ingest</strong><p>Your PGNs become canonical positions — clocks removed, transpositions collapsed.</p></div></li>
+      <li><span>02</span><div><strong>Review</strong><p>Stockfish scores every move. <code>cost = before + after</code> finds the turn.</p></div></li>
+      <li><span>03</span><div><strong>Forge</strong><p>Four gates keep only positions with one clearly best, findable move.</p></div></li>
+      <li><span>04</span><div><strong>Drill</strong><p>You solve your own mistakes. Accuracy lives in the database, not a vibe.</p></div></li>
+    </ol>
+  </div>
+</section>
+
+{% if recent %}
+<section class="wrap section">
+  <div class="panel-head">
+    <h2>Recent flagged moves</h2>
+    <span class="muted">newest games first</span>
+  </div>
+  <div class="card-row">
+    {% for item in recent %}
+    <article class="blunder-card">
+      {{ board(item.board, mini=true) }}
+      <div class="blunder-body">
+        <p class="eyebrow">{{ item.phase }} · {{ (item.cost / 100) | round(1) }} pawns</p>
+        <p class="blunder-line">
+          played <strong>{{ item.san }}</strong>
+          {% if item.motifs %}<span class="muted">· {{ item.motifs }}</span>{% endif %}
+        </p>
+        <p class="muted small">{{ item.game.white }} vs {{ item.game.black }} · {{ item.game.played_on }}</p>
+        {{ kind_badge(item.kind) }}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if puzzles %}
+<section class="wrap section">
+  <div class="panel-head">
+    <h2>Puzzles from your games</h2>
+    <a class="link" href="/puzzles">all puzzles →</a>
+  </div>
+  <div class="card-row">
+    {% for puzzle in puzzles %}
+    <article class="puzzle-card">
+      {{ board(puzzle.board, mini=true) }}
+      <div class="puzzle-body">
+        <p class="eyebrow">{{ puzzle.phase }} · gap {{ puzzle.gap_cp }} cp</p>
+        <p><strong>{{ puzzle.motif or 'tactical chance' }}</strong></p>
+        <p class="muted small">{{ puzzle.side_to_move | title }} to move · {{ puzzle.game.white }} vs {{ puzzle.game.black }}</p>
+        <a class="btn small" href="/drill?id={{ puzzle.id }}">Drill this →</a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

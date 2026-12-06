@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "_macros.html" import board %}
+{% block title %}Puzzles — BlunderChess{% endblock %}
+
+{% block body %}
+<section class="wrap page-head">
+  <div>
+    <p class="eyebrow">{{ stats.counts.puzzles }} engine-verified puzzles</p>
+    <h1>Positions you actually reached.</h1>
+    <p class="lede small">
+      Each one survived four gates: you were not already lost, one move beats
+      the second by ≥150 cp at depth 18, the reply is near-forced, and the
+      mistake cost ≥150 cp. Solutions are never shown here.
+    </p>
+  </div>
+  <div class="filters">
+    <form method="get" action="/puzzles">
+      <label>Motif
+        <select name="motif">
+          <option value="">any</option>
+          {% for option in motifs %}
+          <option value="{{ option }}" {{ 'selected' if option == motif else '' }}>{{ option }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Phase
+        <select name="phase">
+          <option value="">any</option>
+          {% for option in phases %}
+          <option value="{{ option }}" {{ 'selected' if option == phase else '' }}>{{ option }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button class="btn small" type="submit">Filter</button>
+    </form>
+  </div>
+</section>
+
+<section class="wrap puzzle-grid">
+  {% for puzzle in puzzles %}
+  <article class="puzzle-card">
+    {{ board(puzzle.board, mini=true) }}
+    <div class="puzzle-body">
+      <p class="eyebrow">{{ puzzle.phase }} · {{ (puzzle.gap_cp / 100) | round(1) }} pawns clear</p>
+      <p><strong>{{ puzzle.motif or 'tactical chance' }}</strong></p>
+      <p class="muted small">
+        Move {{ puzzle.ply }} · {{ puzzle.game.white }} vs {{ puzzle.game.black }}<br>
+        {{ puzzle.game.played_on }} · {{ puzzle.game.result }}
+      </p>
+      <div class="puzzle-actions">
+        <a class="btn small" href="/drill?id={{ puzzle.id }}">Drill →</a>
+        <span class="muted small mono">{{ puzzle.id[:8] }}</span>
+      </div>
+    </div>
+  </article>
+  {% else %}
+  <div class="panel empty-panel">
+    <p>No puzzles match those filters.</p>
+  </div>
+  {% endfor %}
+</section>
+{% endblock %}
