@@ -228,11 +228,12 @@ The JSON API mirrors the MCP tools (`/api/puzzles/next`, `/check`,
 `/give-up`, `/api/search`, `/api/weaknesses`, `/api/progress`, `/api/stats`).
 Boards are rendered server-side from the FEN, so the client never parses chess.
 
-Deploy the Docker Space with:
-
-```bash
-python3 scripts/deploy_space.py --wait
-```
+The app runs on a free Render instance (512 MB). Connect the repo as a
+Blueprint and Render follows `render.yaml`, downloading the demo database from
+the `demo-m6-db` release. `BLUNDERCHESS_EMBED=auto` tries MiniLM; if the
+instance cannot hold torch, search says so and falls back to BM25 instead of
+crashing. `Dockerfile` + `scripts/deploy_space.py` remain for a Hugging Face
+PRO Space or any Docker host.
 
 ## Use it from an agent (MCP)
 

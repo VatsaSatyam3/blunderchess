@@ -18,6 +18,7 @@ signature can sit on pgvector later without changing callers.
 from __future__ import annotations
 
 import io
+import os
 import re
 import sqlite3
 from collections import defaultdict
@@ -46,6 +47,24 @@ STOPWORDS = {
 
 _model = None
 _reranker = None
+_embed_error: str | None = None
+
+
+def embeddings_enabled() -> bool:
+    """Whether semantic search may load a model.
+
+    The public free tier runs in 512 MB, so `BLUNDERCHESS_EMBED=off` keeps the
+    process to SQLite and numpy. `auto` (the default) tries the model and
+    degrades to BM25 if it cannot load.
+    """
+    return os.environ.get("BLUNDERCHESS_EMBED", "auto").strip().lower() != "off"
+
+
+def embedding_status() -> str | None:
+    """Why the last vector search was skipped, or None if it ran."""
+    if not embeddings_enabled():
+        return "disabled (BLUNDERCHESS_EMBED=off)"
+    return _embed_error
 
 
 # --------------------------------------------------------------------------- #
@@ -337,14 +356,23 @@ def keyword_ranking(conn: sqlite3.Connection, query: str, limit: int) -> list[st
 
 
 def vector_ranking(conn: sqlite3.Connection, query: str, limit: int) -> list[str]:
+    global _embed_error
+    if not embeddings_enabled():
+        return []
     rows = conn.execute(
         "SELECT doc_id, vector FROM embeddings WHERE model = ?", (MODEL_NAME,)
     ).fetchall()
     if not rows:
         return []
-    query_vector = embed([query])[0]
+    try:
+        query_vector = embed([query])[0]
+    except Exception as exc:  # a 512 MB host may not fit torch
+        _embed_error = f"{type(exc).__name__}: {exc}"
+        return []
+    _embed_error = None
     matrix = np.vstack([unpack(row["vector"]) for row in rows])
     if matrix.shape[1] != query_vector.shape[0]:
+        _embed_error = "stored vectors have a different dimension"
         return []
     scores = matrix @ query_vector
     order = np.argsort(-scores)[:limit]

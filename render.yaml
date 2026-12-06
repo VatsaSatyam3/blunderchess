@@ -1,0 +1,39 @@
+# Render Blueprint — free 512 MB web service.
+#
+# The demo database is a GitHub release asset, not a tracked file: the project
+# repo stays small, and the deploy downloads the exact corpus it evaluates.
+#
+# BLUNDERCHESS_EMBED=auto tries MiniLM. If the 512 MB instance cannot hold
+# torch, search reports the skip and falls back to BM25 instead of crashing.
+services:
+  - type: web
+    name: blunderchess
+    runtime: python
+    plan: free
+    healthCheckPath: /healthz
+    buildCommand: >-
+      pip install --upgrade pip &&
+      pip install torch --index-url https://download.pytorch.org/whl/cpu &&
+      pip install -r requirements-render.txt &&
+      mkdir -p data &&
+      curl -fsSL -o data/demo.db "$BLUNDERCHESS_DEMO_DB_URL"
+    startCommand: >-
+      uvicorn blunderchess.web:app
+      --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: PYTHONPATH
+        value: src
+      - key: BLUNDERCHESS_DB
+        value: data/demo.db
+      - key: BLUNDERCHESS_EVAL
+        value: data/eval.json
+      - key: BLUNDERCHESS_DEMO_DB_URL
+        value: https://github.com/VatsaSatyam3/blunderchess/releases/download/demo-m6-db/demo.db
+      - key: BLUNDERCHESS_EMBED
+        value: auto
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: TOKENIZERS_PARALLELISM
+        value: "false"

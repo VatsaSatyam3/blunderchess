@@ -28,6 +28,11 @@
       Ask in plain language. The corpus is one document per flagged move.
     {% endif %}
   </p>
+  {% if embed_note %}
+  <p class="degraded-note">
+    Semantic half skipped — {{ embed_note }}. Ranked by BM25 instead.
+  </p>
+  {% endif %}
 </section>
 
 {% if error %}

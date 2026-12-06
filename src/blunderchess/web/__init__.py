@@ -31,6 +31,7 @@ import chess
 from blunderchess import service
 from blunderchess.chessview import board_squares
 from blunderchess.db import DEFAULT_DB, ROOT, connect, init_db
+from blunderchess.search import embedding_status
 
 PACKAGE = Path(__file__).resolve().parent
 TEMPLATES = PACKAGE / "templates"
@@ -174,6 +175,7 @@ def create_app(
         q = q.strip()
         mode = mode if mode in MODES else "hybrid"
         hits, elapsed, error = [], None, None
+        embed_note = None
         if q:
             started = time.monotonic()
             try:
@@ -181,6 +183,7 @@ def create_app(
             except Exception as exc:  # a missing model should not blank the page
                 error = str(exc)
             elapsed = time.monotonic() - started
+            embed_note = embedding_status() if mode != "keyword" else None
             for hit in hits:
                 hit["board"] = board_squares(hit["fen"])
         recent = []
@@ -200,6 +203,7 @@ def create_app(
                 "recent": recent,
                 "elapsed": elapsed,
                 "error": error,
+                "embed_note": embed_note,
             },
         )
 

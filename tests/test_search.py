@@ -173,6 +173,72 @@ class TestBuildDocuments(unittest.TestCase):
         self.assertNotIn("motif", documents["g1:003"]["text"])
 
 
+class TestEmbeddingFallback(unittest.TestCase):
+    """A 512 MB host may not fit torch; search must still answer with BM25."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.conn = init_db(Path(self.tmp.name) / "test.db")
+        seed(self.conn)
+        self.conn.execute(
+            """
+            INSERT INTO documents (doc_id, game_id, ply, text, fen)
+            VALUES ('g1:010', 'g1', 10,
+                    'blunder in the endgame, played Be7.', ?)
+            """,
+            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",),
+        )
+        self.conn.execute(
+            "INSERT INTO documents_fts (doc_id, text) VALUES ('g1:010', ?)",
+            ("blunder in the endgame, played Be7.",),
+        )
+        self.conn.execute(
+            "INSERT INTO embeddings (doc_id, model, dim, vector) VALUES (?, ?, ?, ?)",
+            (
+                "g1:010",
+                search.MODEL_NAME,
+                search.EMBED_DIM,
+                search.pack(np.zeros(search.EMBED_DIM, dtype=np.float32)),
+            ),
+        )
+        self.conn.commit()
+
+    def tearDown(self):
+        search._embed_error = None
+        self.conn.close()
+        self.tmp.cleanup()
+
+    def test_vector_failure_falls_back_to_keyword(self):
+        from unittest import mock
+
+        with mock.patch.object(search, "embed", side_effect=MemoryError("no room")):
+            hits = search.search(self.conn, "endgame", k=2)
+        self.assertEqual([hit.doc_id for hit in hits], ["g1:010"])
+        self.assertIn("MemoryError", search.embedding_status())
+
+    def test_off_never_loads_the_model(self):
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {"BLUNDERCHESS_EMBED": "off"}):
+            with mock.patch.object(
+                search, "embed", side_effect=AssertionError("model loaded")
+            ):
+                hits = search.search(self.conn, "endgame", k=2)
+            self.assertEqual([hit.doc_id for hit in hits], ["g1:010"])
+            self.assertEqual(
+                search.embedding_status(), "disabled (BLUNDERCHESS_EMBED=off)"
+            )
+
+    def test_status_is_clear_when_the_vector_half_ran(self):
+        from unittest import mock
+
+        with mock.patch.object(
+            search, "embed", return_value=np.zeros((1, search.EMBED_DIM))
+        ):
+            search.search(self.conn, "endgame", k=2)
+        self.assertIsNone(search.embedding_status())
+
+
 @unittest.skipUnless(
     os.environ.get("BLUNDERCHESS_SLOW") == "1",
     "set BLUNDERCHESS_SLOW=1 to run embedding tests",

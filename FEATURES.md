@@ -32,7 +32,7 @@ Every feature below is plumbing for that sentence.
 | F7 | Semantic search over mistakes | "queen-side attacks I mishandled" | **shipped (v1)** | M3 | deeper motive queries need more motifs |
 | F8 | Weakness report | "what are my top 3 weaknesses?" | **shipped (v1)** | M4 | — |
 | F9 | Drill loop / MCP server | "turn that blunder into a drill" | **shipped (v1)** | M5 | deterministic tools, no model in the loop |
-| F10 | Web app | "let a friend try it" | **shipped (v1)** | M6 | deploy needs an HF write token |
+| F10 | Web app | "let a friend try it" | **shipped (v1)** | M6 | public deploy via Render Blueprint |
 | F11 | Player replica bot | "make a bot that plays like this player" | **research** | M7 | training data volume |
 
 ---
@@ -283,8 +283,10 @@ a clickable board and a weakness dashboard.
 4. **One app factory.** `create_app(db_path, eval_path)` lets tests point at a
    temp database; `BLUNDERCHESS_DB` and `BLUNDERCHESS_EVAL` do the same in a
    container.
-5. **Deploy is a script.** `scripts/deploy_space.py` stages 31 files (no PGNs,
-   no local DB), uploads the demo DB as LFS and can poll the Space build.
+5. **Deploy is a script or a Blueprint.** `render.yaml` builds a free 512 MB
+   instance and pulls the demo DB from a GitHub release; `scripts/deploy_space.py`
+   does the same for a Docker host. The public build may skip embeddings and
+   says so — BM25 still ranks.
 
 **Acceptance criteria — all met**
 

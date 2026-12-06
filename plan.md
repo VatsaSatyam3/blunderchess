@@ -118,7 +118,8 @@ highest-leverage artefact in the project.
 | Puzzle ranking | Playable position first, cost second | The ten most expensive blunders produced zero puzzles: they happen when the game is already lost |
 | Web stack | FastAPI + Jinja + vanilla JS, no build step | One process, one service layer shared with the CLIs; boards are HTML rendered from the FEN, so no chessboard dependency |
 | Web API shape | JSON endpoints mirror MCP tools | An agent, a browser and a terminal must not disagree about a puzzle |
-| Hosting | Docker Space on Hugging Face | Free CPU tier, LFS for the 24 MB demo DB, and the account was already authenticated. Render/Fly need new accounts and CLIs |
+| Hosting | Free Render web service first, Docker Space as the paid upgrade | Hugging Face now returns 402 for Docker Spaces on a free account. Render's free 512 MB tier needs no card; the Docker image is kept ready for HF PRO or any Docker host |
+| Embeddings on deploy | `auto`, with a visible BM25 fallback | 512 MB may not hold torch. A silent downgrade looks like broken search, so the page names the reason and keeps ranking with FTS5 |
 
 ## Current phase
 
