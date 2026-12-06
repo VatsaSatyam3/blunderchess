@@ -8,7 +8,8 @@
     python3 scripts/puzzles.py --give-up 8f2a
 
 Solving is checked in UCI/SAN against the stored Stockfish move. Nothing is
-graded by a language model.
+graded by a language model. The same functions back the MCP server, so the
+terminal and an agent see identical answers.
 """
 
 from __future__ import annotations
@@ -19,105 +20,26 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-import chess  # noqa: E402
-
+from blunderchess import service  # noqa: E402
+from blunderchess.chessview import board_text, side_to_move  # noqa: E402
 from blunderchess.db import DEFAULT_DB, init_db  # noqa: E402
 
-COLUMNS = (
-    "p.id, p.game_id, p.ply, p.fen, p.solution_uci, p.solution_san, "
-    "p.line_uci, p.gap_cp, p.mate_in, p.motif, p.phase, "
-    "g.white, g.black, g.played_on, g.result"
-)
 
-
-def _row(conn, puzzle_id: str):
-    """Resolve an id prefix. Returns (row, error_message)."""
-    puzzle_id = puzzle_id.strip()
-    if not puzzle_id:
-        return None, "no puzzle id given"
-    rows = conn.execute(
-        f"SELECT {COLUMNS} FROM puzzles p JOIN games g ON g.id = p.game_id "
-        "WHERE p.id LIKE ? ORDER BY p.gap_cp DESC",
-        (puzzle_id + "%",),
-    ).fetchall()
-    if not rows:
-        return None, f"no puzzle starts with {puzzle_id!r}"
-    if len(rows) > 1:
-        choices = ", ".join(row["id"][:12] for row in rows[:6])
-        return None, f"{len(rows)} puzzles match; use more characters: {choices}"
-    return rows[0], None
-
-
-def _random(conn, motif: str | None, phase: str | None):
-    clauses, params = [], []
-    if motif:
-        clauses.append("p.motif = ?")
-        params.append(motif)
-    if phase:
-        clauses.append("p.phase = ?")
-        params.append(phase)
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    return conn.execute(
-        f"SELECT {COLUMNS} FROM puzzles p JOIN games g ON g.id = p.game_id "
-        f"{where} ORDER BY RANDOM() LIMIT 1",
-        params,
-    ).fetchone()
-
-
-def _side_to_move(row) -> str:
-    return "White" if chess.Board(row["fen"]).turn else "Black"
-
-
-def _san_line(fen: str, line_uci: str) -> str:
-    board = chess.Board(fen)
-    parts: list[str] = []
-    for uci in line_uci.split():
-        try:
-            move = chess.Move.from_uci(uci)
-        except ValueError:
-            break
-        if move not in board.legal_moves:
-            break
-        if board.turn:
-            parts.append(f"{board.fullmove_number}.")
-        parts.append(board.san(move))
-        board.push(move)
-    return " ".join(parts)
-
-
-def _show(row) -> None:
-    board = chess.Board(row["fen"])
-    print(f"puzzle {row['id'][:12]}   {row['white']} vs {row['black']}   "
-          f"{row['played_on']}   {row['result']}")
+def _show(puzzle: dict) -> None:
+    game = puzzle["game"]
     print(
-        f"{row['phase']} · move {row['ply']} · {row['motif'] or 'no motif'} · "
-        f"gap {row['gap_cp']} cp"
+        f"puzzle {puzzle['id'][:12]}   {game['white']} vs {game['black']}   "
+        f"{game['played_on']}   {game['result']}"
     )
-    print(f"{_side_to_move(row)} to move")
-    print()
     print(
-        board.unicode(
-            invert_color=not board.turn, borders=True, empty_square="."
-        )
+        f"{puzzle['phase']} · move {puzzle['ply']} · "
+        f"{puzzle['motif'] or 'no motif'} · gap {puzzle['gap_cp']} cp"
     )
+    print(f"{side_to_move(puzzle['fen']).title()} to move")
     print()
-    print(row["fen"])
-
-
-def _solved(row, move_text: str) -> tuple[bool, str]:
-    board = chess.Board(row["fen"])
-    try:
-        move = board.parse_san(move_text)
-    except ValueError:
-        try:
-            move = chess.Move.from_uci(move_text)
-        except ValueError:
-            return False, f"{move_text!r} is not a move"
-    if move not in board.legal_moves:
-        return False, f"{move_text!r} is not legal here"
-    if move.uci() != row["solution_uci"]:
-        return False, "that is not the engine's move"
-    return True, _san_line(row["fen"], row["line_uci"])
+    print(board_text(puzzle["fen"]))
+    print()
+    print(puzzle["fen"])
 
 
 def main() -> int:
@@ -136,71 +58,62 @@ def main() -> int:
     conn = init_db(args.db)
     total = conn.execute("SELECT COUNT(*) FROM puzzles").fetchone()[0]
 
-    if args.solve:
-        if not args.move:
-            print("--solve needs --move")
-            return 2
-        row, error = _row(conn, args.solve)
-        if error:
-            print(error)
+    try:
+        if args.solve:
+            if not args.move:
+                print("--solve needs --move")
+                return 2
+            result = service.check_move(conn, args.solve, args.move)
+            if result["correct"]:
+                print(f"correct — {result['line_san']}")
+                return 0
+            print(result["message"])
             return 1
-        correct, message = _solved(row, args.move)
-        if correct:
-            print(f"correct — {message}")
+
+        if args.give_up:
+            puzzle = service.get_puzzle(conn, args.give_up, reveal=True)
+            _show(puzzle)
+            print()
+            print(f"solution: {puzzle['solution']}")
+            print(f"line:     {puzzle['line_san']}")
             return 0
-        print(message)
+
+        if args.show:
+            if args.show == "random":
+                puzzle = service.next_puzzle(
+                    conn, motif=args.motif, phase=args.phase
+                )
+            else:
+                puzzle = service.get_puzzle(conn, args.show)
+            _show(puzzle)
+            return 0
+    except LookupError as exc:
+        print(str(exc) if total else "no puzzles yet — run scripts/build_puzzles.py")
         return 1
-
-    if args.give_up:
-        row, error = _row(conn, args.give_up)
-        if error:
-            print(error)
-            return 1
-        _show(row)
-        print()
-        print(f"solution: {row['solution_san']}")
-        print(f"line:     {_san_line(row['fen'], row['line_uci'])}")
-        return 0
-
-    if args.show:
-        if args.show == "random":
-            row = _random(conn, args.motif, args.phase)
-            if row is None:
-                print("no puzzles match; run scripts/build_puzzles.py")
-                return 1
-        else:
-            row, error = _row(conn, args.show)
-            if error:
-                print(error)
-                return 1
-        _show(row)
-        return 0
+    except ValueError as exc:
+        print(str(exc))
+        return 1
 
     if total == 0:
         print("no puzzles yet — run scripts/build_puzzles.py")
         return 1
 
-    clauses, params = [], []
-    if args.motif:
-        clauses.append("p.motif = ?")
-        params.append(args.motif)
-    if args.phase:
-        clauses.append("p.phase = ?")
-        params.append(args.phase)
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    rows = conn.execute(
-        f"SELECT {COLUMNS} FROM puzzles p JOIN games g ON g.id = p.game_id "
-        f"{where} ORDER BY p.gap_cp DESC, p.phase LIMIT ?",
-        (*params, args.limit),
-    ).fetchall()
+    try:
+        puzzles = service.list_puzzles(
+            conn, motif=args.motif, phase=args.phase, limit=args.limit
+        )
+    except ValueError as exc:
+        print(str(exc))
+        return 1
 
-    print(f"{total} puzzles in store, showing {len(rows)}")
-    print(f"{'id':<12} {'phase':<10} {'motif':<16} {'gap':>5}  {'solution':<8} game")
-    for row in rows:
+    print(f"{total} puzzles in store, showing {len(puzzles)}")
+    print(f"{'id':<12} {'phase':<10} {'motif':<16} {'gap':>5}  game")
+    for puzzle in puzzles:
+        game = puzzle["game"]
         print(
-            f"{row['id'][:12]:<12} {(row['phase'] or '-'):<10} "
-            f"{(row['motif'] or '-'):<16} {row['gap_cp']:>5}  "
-            f"{row['solution_san']:<8} {row['white']} vs {row['black']}"
+            f"{puzzle['id'][:12]:<12} {(puzzle['phase'] or '-'):<10} "
+            f"{(puzzle['motif'] or '-'):<16} {puzzle['gap_cp']:>5}  "
+            f"{game['white']} vs {game['black']}"
         )
     conn.close()
     return 0

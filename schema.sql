@@ -107,8 +107,9 @@ CREATE INDEX IF NOT EXISTS idx_motifs_motif ON blunder_motifs(motif);
 
 -- M5: puzzles carved from your own blunders.
 --
--- `id` is the normalised FEN, so the same position reached in two games is one
--- puzzle. `line_uci` is the engine's principal variation, not a guess.
+-- `id` is sha1(normalised FEN)[:10], so the same position reached in two games
+-- is one puzzle while the id stays short enough to type. `line_uci` is the
+-- engine's principal variation, not a guess.
 CREATE TABLE IF NOT EXISTS puzzles (
     id           TEXT PRIMARY KEY,
     game_id      TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
@@ -139,6 +140,20 @@ CREATE TABLE IF NOT EXISTS puzzle_attempts (
     PRIMARY KEY (game_id, ply, depth),
     FOREIGN KEY (game_id, ply) REFERENCES blunders(game_id, ply) ON DELETE CASCADE
 );
+
+-- M5: drill history. A puzzle with a correct attempt drops out of `next_puzzle`
+-- until the pool is exhausted, which is the simplest useful spaced-repetition
+-- rule: finish the set before repeating it.
+CREATE TABLE IF NOT EXISTS drill_attempts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    puzzle_id  TEXT NOT NULL REFERENCES puzzles(id) ON DELETE CASCADE,
+    correct    INTEGER NOT NULL CHECK (correct IN (0, 1)),
+    move       TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_drill_puzzle ON drill_attempts(puzzle_id);
+CREATE INDEX IF NOT EXISTS idx_drill_correct ON drill_attempts(puzzle_id, correct);
 
 -- M3: bookkeeping for batch review, so a long run can resume and report coverage.
 CREATE TABLE IF NOT EXISTS reviews (

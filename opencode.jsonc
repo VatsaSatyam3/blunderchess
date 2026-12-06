@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "blunderchess": {
+        "type": "local",
+        "command": ["./.venv/bin/python", "scripts/mcp_server.py"],
+        "protocol": "legacy",
+        "environment": {
+          "BLUNDERCHESS_DB": "data/blunderchess.db"
+        }
+      }
+    }
+  }
+}

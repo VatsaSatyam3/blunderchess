@@ -1,0 +1,382 @@
+"""Deterministic tools shared by the MCP server, the drill CLI and scripts.
+
+Nothing here is a model call. Every answer comes from Stockfish, SQLite or the
+engine-checked puzzle store, which is what keeps an agent honest: it can ask for
+facts and assemble an explanation, but it cannot invent a move.
+
+Functions take an open SQLite connection and return plain dictionaries so they
+serialize directly into MCP content, JSON or a terminal.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import asdict
+
+import chess
+
+from blunderchess import engine, profile
+from blunderchess import puzzles as puzzle_mod
+from blunderchess import search as search_mod
+from blunderchess.blunders import to_cp
+from blunderchess.chessview import san_line, side_to_move
+
+MAX_K = 50
+MIN_DEPTH, MAX_DEPTH = 8, 22
+MIN_MULTIPV, MAX_MULTIPV = 1, 5
+
+PUZZLE_COLUMNS = (
+    "p.id, p.game_id, p.ply, p.fen, p.solution_uci, p.solution_san, "
+    "p.line_uci, p.gap_cp, p.mate_in, p.motif, p.phase, "
+    "g.white, g.black, g.played_on, g.result"
+)
+
+
+def _clamp(value: int, low: int, high: int, name: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError(f"{name} must be an integer")
+    if not low <= value <= high:
+        raise ValueError(f"{name} must be between {low} and {high}")
+    return value
+
+
+def _board(fen: str) -> chess.Board:
+    if not isinstance(fen, str) or not fen.strip():
+        raise ValueError("fen is required")
+    try:
+        return chess.Board(fen)
+    except ValueError as exc:
+        raise ValueError(f"invalid FEN: {fen}") from exc
+
+
+# --------------------------------------------------------------------------- #
+# engine
+# --------------------------------------------------------------------------- #
+
+def analyze_position(
+    conn: sqlite3.Connection,
+    fen: str,
+    depth: int = 16,
+    multipv: int = 3,
+) -> dict:
+    """Stockfish's top lines for a position, with SAN and a display score."""
+    board = _board(fen)
+    depth = _clamp(depth, MIN_DEPTH, MAX_DEPTH, "depth")
+    multipv = _clamp(multipv, MIN_MULTIPV, MAX_MULTIPV, "multipv")
+
+    analysis = engine.analyse(
+        conn, board.fen(), depth=depth, multipv=multipv
+    )
+    lines = []
+    for line in analysis.lines:
+        move = chess.Move.from_uci(line.uci)
+        legal = move in board.legal_moves
+        lines.append(
+            {
+                "rank": line.rank,
+                "uci": line.uci,
+                "san": board.san(move) if legal else line.uci,
+                "score": engine.format_score(line),
+                "score_cp": to_cp(line),
+                "mate_in": line.mate_in,
+            }
+        )
+    return {
+        "fen": board.fen(),
+        "side_to_move": side_to_move(board.fen()),
+        "depth": analysis.depth,
+        "engine": analysis.engine,
+        "lines": lines,
+    }
+
+
+# --------------------------------------------------------------------------- #
+# retrieval and profile
+# --------------------------------------------------------------------------- #
+
+def search_blunders(
+    conn: sqlite3.Connection,
+    query: str,
+    k: int = 5,
+    mode: str = "hybrid",
+) -> list[dict]:
+    """Hybrid, keyword-only or vector-only search over the stored mistakes."""
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("query is required")
+    k = _clamp(k, 1, MAX_K, "k")
+    if mode not in {"hybrid", "keyword", "vector"}:
+        raise ValueError("mode must be hybrid, keyword or vector")
+
+    hits = search_mod.search(
+        conn,
+        query,
+        k=k,
+        use_keyword=mode in {"hybrid", "keyword"},
+        use_vector=mode in {"hybrid", "vector"},
+    )
+    return [
+        {
+            "doc_id": hit.doc_id,
+            "score": hit.score,
+            "text": hit.text,
+            "fen": hit.fen,
+            "kind": hit.kind,
+            "phase": hit.phase,
+            "cost": hit.cost,
+            "san": hit.san,
+            "best_uci": hit.best_uci,
+            "game_id": hit.game_id,
+            "ply": hit.ply,
+            "played_on": hit.played_on,
+            "white": hit.white,
+            "black": hit.black,
+            "result": hit.result,
+        }
+        for hit in hits
+    ]
+
+
+def get_weaknesses(
+    conn: sqlite3.Connection,
+    user: str | None = None,
+    top: int = 5,
+) -> dict:
+    """Cost-weighted profile: motifs, phases, openings, colours."""
+    top = _clamp(top, 1, 50, "top")
+    prof = profile.build_profile(conn, user=user)
+    return {
+        "total": prof.total,
+        "kinds": prof.kinds,
+        "capped_cost": prof.capped_cost,
+        "headline": [asdict(bucket) for bucket in prof.weaknesses(top)],
+        "motifs": [asdict(bucket) for bucket in prof.by_motif],
+        "phases": [asdict(bucket) for bucket in prof.by_phase],
+        "openings": [asdict(bucket) for bucket in prof.by_opening],
+        "sides": [asdict(bucket) for bucket in prof.by_side],
+    }
+
+
+# --------------------------------------------------------------------------- #
+# puzzles
+# --------------------------------------------------------------------------- #
+
+def _puzzle_row(conn: sqlite3.Connection, puzzle_id: str):
+    puzzle_id = (puzzle_id or "").strip()
+    if not puzzle_id:
+        raise ValueError("puzzle_id is required")
+    rows = conn.execute(
+        f"SELECT {PUZZLE_COLUMNS} FROM puzzles p "
+        "JOIN games g ON g.id = p.game_id WHERE p.id LIKE ?",
+        (puzzle_id + "%",),
+    ).fetchall()
+    if not rows:
+        raise LookupError(f"no puzzle starts with {puzzle_id!r}")
+    if len(rows) > 1:
+        options = ", ".join(row["id"] for row in rows[:6])
+        raise ValueError(f"{len(rows)} puzzles match; be more specific: {options}")
+    return rows[0]
+
+
+def _puzzle_meta(row) -> dict:
+    return {
+        "id": row["id"],
+        "game_id": row["game_id"],
+        "ply": row["ply"],
+        "fen": row["fen"],
+        "side_to_move": side_to_move(row["fen"]),
+        "phase": row["phase"],
+        "motif": row["motif"],
+        "gap_cp": row["gap_cp"],
+        "mate_in": row["mate_in"],
+        "game": {
+            "white": row["white"],
+            "black": row["black"],
+            "played_on": row["played_on"],
+            "result": row["result"],
+        },
+    }
+
+
+def next_puzzle(
+    conn: sqlite3.Connection,
+    motif: str | None = None,
+    phase: str | None = None,
+    hint: bool = False,
+    exclude: list[str] | None = None,
+) -> dict:
+    """Pick a puzzle, preferring ones you have not solved yet.
+
+    The solution is never part of the response. `hint` exposes the motif, not
+    the move.
+    """
+    if phase is not None and phase not in {"opening", "middlegame", "endgame"}:
+        raise ValueError("phase must be opening, middlegame or endgame")
+    if conn.execute("SELECT 1 FROM puzzles LIMIT 1").fetchone() is None:
+        raise LookupError("no puzzles in the store; run scripts/build_puzzles.py")
+
+    exclude = [item for item in (exclude or []) if item]
+    clauses, params = [], []
+    if motif:
+        clauses.append("p.motif = ?")
+        params.append(motif)
+    if phase:
+        clauses.append("p.phase = ?")
+        params.append(phase)
+
+    def pick(only_unsolved: bool, ignore_exclude: bool) -> dict | None:
+        where = list(clauses)
+        local = list(params)
+        if only_unsolved:
+            where.append("solved.puzzle_id IS NULL")
+        if exclude and not ignore_exclude:
+            placeholders = ", ".join("?" for _ in exclude)
+            where.append(f"p.id NOT IN ({placeholders})")
+            local.extend(exclude)
+        sql = (
+            f"SELECT {PUZZLE_COLUMNS}, "
+            "CASE WHEN solved.puzzle_id IS NULL THEN 0 ELSE 1 END AS seen "
+            "FROM puzzles p JOIN games g ON g.id = p.game_id "
+            "LEFT JOIN (SELECT DISTINCT puzzle_id FROM drill_attempts "
+            "           WHERE correct = 1) solved ON solved.puzzle_id = p.id "
+        )
+        if where:
+            sql += "WHERE " + " AND ".join(where) + " "
+        sql += "ORDER BY RANDOM() LIMIT 1"
+        return conn.execute(sql, local).fetchone()
+
+    # Preference order: unseen, then seen, then (only if `exclude` starved the
+    # pool) unseen ignoring exclusions. Motif/phase filters are never ignored.
+    row = (
+        pick(only_unsolved=True, ignore_exclude=False)
+        or pick(only_unsolved=False, ignore_exclude=False)
+        or pick(only_unsolved=True, ignore_exclude=True)
+        or pick(only_unsolved=False, ignore_exclude=True)
+    )
+    if row is None:
+        raise LookupError("no puzzle matches those filters")
+
+    result = _puzzle_meta(row)
+    result["seen"] = bool(row["seen"])
+    result["hint"] = row["motif"] if hint else None
+    return result
+
+
+def get_puzzle(
+    conn: sqlite3.Connection, puzzle_id: str, reveal: bool = False
+) -> dict:
+    """One puzzle by id prefix. The solution is opt-in."""
+    row = _puzzle_row(conn, puzzle_id)
+    result = _puzzle_meta(row)
+    if reveal:
+        result["solution"] = row["solution_san"]
+        result["solution_uci"] = row["solution_uci"]
+        result["line_uci"] = row["line_uci"]
+        result["line_san"] = san_line(row["fen"], row["line_uci"])
+    return result
+
+
+def list_puzzles(
+    conn: sqlite3.Connection,
+    motif: str | None = None,
+    phase: str | None = None,
+    limit: int = 20,
+) -> list[dict]:
+    """Catalogue without solutions, so a drill cannot be spoiled."""
+    limit = _clamp(limit, 1, MAX_K, "limit")
+    if phase is not None and phase not in {"opening", "middlegame", "endgame"}:
+        raise ValueError("phase must be opening, middlegame or endgame")
+
+    clauses, params = [], []
+    if motif:
+        clauses.append("p.motif = ?")
+        params.append(motif)
+    if phase:
+        clauses.append("p.phase = ?")
+        params.append(phase)
+    where = f"WHERE {' AND '.join(clauses)} " if clauses else ""
+    rows = conn.execute(
+        f"SELECT {PUZZLE_COLUMNS} FROM puzzles p JOIN games g ON g.id = p.game_id "
+        f"{where}ORDER BY p.gap_cp DESC LIMIT ?",
+        (*params, limit),
+    ).fetchall()
+    return [_puzzle_meta(row) for row in rows]
+
+
+def check_move(
+    conn: sqlite3.Connection,
+    puzzle_id: str,
+    move: str,
+    reveal: bool = False,
+    record: bool = True,
+) -> dict:
+    """Verify a move against the stored Stockfish solution."""
+    if not isinstance(move, str) or not move.strip():
+        raise ValueError("move is required (SAN or UCI)")
+    row = _puzzle_row(conn, puzzle_id)
+    board = chess.Board(row["fen"])
+
+    try:
+        parsed = board.parse_san(move)
+    except ValueError:
+        try:
+            parsed = chess.Move.from_uci(move)
+        except ValueError as exc:
+            raise ValueError(f"{move!r} is not a move") from exc
+    if parsed not in board.legal_moves:
+        raise ValueError(f"{move!r} is not legal in this position")
+
+    correct = parsed.uci() == row["solution_uci"]
+    if record:
+        conn.execute(
+            "INSERT INTO drill_attempts (puzzle_id, correct, move) VALUES (?, ?, ?)",
+            (row["id"], int(correct), parsed.uci()),
+        )
+        conn.commit()
+
+    result = {
+        "puzzle_id": row["id"],
+        "correct": correct,
+        "played": board.san(parsed),
+    }
+    if correct or reveal:
+        result["solution"] = row["solution_san"]
+        result["line_uci"] = row["line_uci"]
+        result["line_san"] = san_line(row["fen"], row["line_uci"])
+    else:
+        result["message"] = "not the engine's move"
+    return result
+
+
+def give_up(conn: sqlite3.Connection, puzzle_id: str) -> dict:
+    """Reveal a puzzle and record an incorrect attempt (a skip is not free)."""
+    row = _puzzle_row(conn, puzzle_id)
+    conn.execute(
+        "INSERT INTO drill_attempts (puzzle_id, correct, move) VALUES (?, 0, NULL)",
+        (row["id"],),
+    )
+    conn.commit()
+    result = _puzzle_meta(row)
+    result["solution"] = row["solution_san"]
+    result["solution_uci"] = row["solution_uci"]
+    result["line_uci"] = row["line_uci"]
+    result["line_san"] = san_line(row["fen"], row["line_uci"])
+    return result
+
+
+def get_progress(conn: sqlite3.Connection) -> dict:
+    """Drill accuracy and coverage, straight from the attempts table."""
+    total = conn.execute("SELECT COUNT(*) FROM puzzles").fetchone()[0]
+    attempts = conn.execute(
+        "SELECT COUNT(*) AS n, COALESCE(SUM(correct), 0) AS c FROM drill_attempts"
+    ).fetchone()
+    solved = conn.execute(
+        "SELECT COUNT(DISTINCT puzzle_id) FROM drill_attempts WHERE correct = 1"
+    ).fetchone()[0]
+    return {
+        "puzzles": total,
+        "attempts": attempts["n"],
+        "correct": attempts["c"],
+        "accuracy": attempts["c"] / attempts["n"] if attempts["n"] else 0.0,
+        "solved": solved,
+        "remaining": max(0, total - solved),
+    }

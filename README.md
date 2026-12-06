@@ -5,7 +5,7 @@
 An AI-powered chess training system that turns your own blunders into drills. The
 engine is the oracle; the AI is the interface.
 
-**Status:** M5 in progress — puzzle factory shipped; drill agent + MCP next.
+**Status:** M5 complete — puzzle factory, drill loop and MCP server.
 See [`FEATURES.md`](FEATURES.md) for
 the full feature list and what each one still needs.
 
@@ -193,6 +193,10 @@ python3 scripts/puzzles.py --list
 python3 scripts/puzzles.py --show                 # random, board rendered
 python3 scripts/puzzles.py --solve 6ada --move "Rd8#"
 python3 scripts/puzzles.py --give-up 6ada
+
+# or the guided loop: hint / skip / quit, one attempt per puzzle
+python3 scripts/drill.py
+python3 scripts/drill.py --phase middlegame --count 10
 ```
 
 Measured on 50 reviewed games: **208 candidates → 21 puzzles (10.1%)** in
@@ -200,6 +204,42 @@ Measured on 50 reviewed games: **208 candidates → 21 puzzles (10.1%)** in
 the position was already lost, 20% because the opponent had two replies. The
 ten most expensive moves produced zero puzzles — the worst blunders tend to
 happen when everything is already bad.
+
+## Use it from an agent (MCP)
+
+`scripts/mcp_server.py` is a dependency-free MCP server over stdio. It exposes
+the same service layer as the CLIs, so a terminal and an agent never disagree:
+
+| Tool | Answer |
+|---|---|
+| `analyze_position` | Stockfish's ranked lines for a FEN |
+| `search_blunders` | BM25 + embedding search over your mistakes |
+| `get_weaknesses` | Cost-weighted motifs, phases, openings, colours |
+| `next_puzzle` | An unsolved puzzle — never with its solution |
+| `list_puzzles` | Catalogue without solutions |
+| `check_move` | Verify a move and record the attempt |
+| `get_progress` | Solved count, accuracy, remaining puzzles |
+
+The server is already registered in [`opencode.jsonc`](opencode.jsonc). To use
+it elsewhere:
+
+```jsonc
+{
+  "mcp": {
+    "servers": {
+      "blunderchess": {
+        "type": "local",
+        "command": ["./.venv/bin/python", "scripts/mcp_server.py"]
+      }
+    }
+  }
+}
+```
+
+Two rules keep it honest: Stockfish is the only authority on moves, and puzzle
+responses never include the solution unless the move was correct or `reveal`
+was explicitly requested. `get_progress` is read from `drill_attempts`, so an
+agent session and a terminal session share one history.
 
 ## Data model (M0)
 
@@ -222,7 +262,7 @@ structure."*
 | **M2** ✅ | Blunder review v1 — verified report |
 | **M3** ✅ | Blunder RAG — hybrid search + reranking + evals |
 | **M4** ✅ | Player model — motifs, weakness report |
-| M5 | Drill agent + MCP server — puzzle factory ✅ |
+| **M5** ✅ | Drill agent + MCP server — 21 engine-verified puzzles |
 | M6 | Web app, deploy, eval dashboard |
 
 ## Notes

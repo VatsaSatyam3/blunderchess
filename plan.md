@@ -70,7 +70,7 @@ flowchart TB
 | **M2** | Blunder review v1 ✅ | PGN in, ranked list of *your* mistakes out; you learn something from your last tournament game |
 | **M3** | Blunder RAG ✅ | Hybrid search + reranking + eval set; hit@10 0.95, small-set recall@10 0.84 |
 | M4 | Player model ✅ | Motifs + cost-weighted profile; it names your top weaknesses from 555 labelled moves |
-| M5 | Drill agent + puzzle factory + MCP | Puzzle factory ✅: 21 engine-verified puzzles from 208 candidates (10%). Drill agent + MCP tools next |
+| M5 | Drill agent + puzzle factory + MCP | ✅ 21 engine-verified puzzles (10% yield), drill loop, 7 MCP tools |
 | M6 | Web app + deploy | Someone other than you can use it |
 | M7 | Player replica bot | Upload a player's games, get a bot that opens like them and errs like them; move-agreement beats a rating-band baseline on held-out games |
 
@@ -158,6 +158,15 @@ resumable and the yield is measured. The ten most expensive moves produced zero
 puzzles, which is why candidates are ranked by playable score first and cost
 second. `puzzles.py --list/--show/--solve` drives them from the terminal.
 
-Next: the drill agent + MCP server — expose analysis, search, weakness and
-puzzle tools so OpenCode can run a session end to end. The player replica bot
-(M7) remains in `FEATURES.md`.
+M5 complete: the drill loop and MCP server sit on one service layer. `drill.py`
+runs an interactive session (`hint`, `skip`, `quit`) and records every legal
+attempt in `drill_attempts`. `mcp_server.py` is a dependency-free stdio
+JSON-RPC server exposing seven deterministic tools: `analyze_position`,
+`search_blunders`, `get_weaknesses`, `next_puzzle`, `list_puzzles`,
+`check_move` and `get_progress`. It is registered in `opencode.jsonc`. Puzzle
+responses never include the solution, and the model is never asked to grade a
+move — `check_move` compares UCI strings against the stored Stockfish answer.
+The fast suite is now 198 tests (154 + 44), none of which start an engine.
+
+Next: M6 — web app, deploy, eval dashboard. The player replica bot (M7)
+remains in `FEATURES.md`.

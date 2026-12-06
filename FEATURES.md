@@ -31,7 +31,7 @@ Every feature below is plumbing for that sentence.
 | F6 | Puzzles from your blunders | "give me puzzles from these mistakes" | **shipped (v1)** | M5 | 10% yield, engine-verified |
 | F7 | Semantic search over mistakes | "queen-side attacks I mishandled" | **shipped (v1)** | M3 | deeper motive queries need more motifs |
 | F8 | Weakness report | "what are my top 3 weaknesses?" | **shipped (v1)** | M4 | — |
-| F9 | Drill loop / MCP server | "turn that blunder into a drill" | next | M5 | MCP tools |
+| F9 | Drill loop / MCP server | "turn that blunder into a drill" | **shipped (v1)** | M5 | deterministic tools, no model in the loop |
 | F10 | Web app | "let a friend try it" | planned | M6 | deploy |
 | F11 | Player replica bot | "make a bot that plays like this player" | **research** | M7 | training data volume |
 
@@ -188,6 +188,68 @@ it now fires on 12%. A wrong label is worse than a missing one.
 
 ---
 
+## F9 — Drill loop and MCP server
+
+**Shipped (v1)**
+
+The puzzle factory produces the material; this finishes the loop. Three surfaces
+sit on one service layer (`src/blunderchess/service.py`), so a terminal, a test
+and an agent receive byte-identical answers.
+
+```bash
+# guided terminal loop: <move> | hint | skip | quit
+python3 scripts/drill.py
+python3 scripts/drill.py --phase middlegame --count 10
+
+# MCP server over stdio, registered in opencode.jsonc
+python3 scripts/mcp_server.py
+```
+
+**Tools**
+
+| Tool | Read-only | Contract |
+|---|---|---|
+| `analyze_position` | yes | Stockfish lines, SAN + score + mate distance |
+| `search_blunders` | yes | Hybrid/keyword/vector retrieval |
+| `get_weaknesses` | yes | Cost-weighted profile |
+| `next_puzzle` | yes | Never returns the solution |
+| `list_puzzles` | yes | Catalogue without solutions |
+| `check_move` | no | Verifies and records an attempt |
+| `get_progress` | yes | Accuracy, solved, remaining |
+
+**Why no MCP SDK**
+
+MCP is JSON-RPC 2.0 with newline-delimited framing; a tools-only server needs
+`initialize`, `tools/list`, `tools/call` and `ping`. Implementing those in ~250
+lines keeps the dependency list honest and the protocol readable. stdout is the
+wire, so every diagnostic goes to stderr.
+
+**Design decisions**
+
+1. **The model never grades.** `check_move` compares UCI strings against the
+   stored Stockfish solution. An LLM can explain a motif; it cannot decide
+   whether a move is right.
+2. **One attempt per puzzle.** Illegal input is re-prompted (typos are free); a
+   legal wrong move is recorded and the line is revealed. Skips record an
+   incorrect attempt, so accuracy cannot be gamed.
+3. **Unsolved puzzles first.** `next_puzzle` prefers puzzles with no correct
+   attempt, then falls back to solved ones. It ignores `exclude` only when the
+   filter pool would otherwise be empty, never the motif/phase filter.
+4. **Shared history.** `drill_attempts` is the single source of truth for the
+   CLI summary and the `get_progress` tool.
+
+**Acceptance criteria — all met**
+
+- ✅ A full session works from the terminal and from MCP with the same DB.
+- ✅ Puzzle responses never contain `solution` or the PV.
+- ✅ A wrong legal move is revealed; an illegal move is rejected without a
+  recorded attempt.
+- ✅ Protocol errors, tool errors and transport failures are distinguishable.
+- ✅ 44 tests cover service, protocol and CLI; no network, no engine in the fast
+  suite.
+
+---
+
 ## F11 — "A bot that plays like this player"
 
 Short answer: **feasible as a style replica, not as a true clone.** Worth
@@ -271,7 +333,12 @@ sqlite3 data/blunderchess.db "
   union all select 'plies', count(*) from plies
   union all select 'positions', count(*) from positions
   union all select 'evals', count(*) from eval_lines
-  union all select 'blunders', count(*) from blunders;"
+  union all select 'blunders', count(*) from blunders
+  union all select 'puzzles', count(*) from puzzles
+  union all select 'drill_attempts', count(*) from drill_attempts;"
+
+# a full drill without typing
+printf 'hint\nquit\n' | ./.venv/bin/python scripts/drill.py --count 1
 
 # what a review looks like today
 ./.venv/bin/python scripts/review_game.py --list | head -5
