@@ -19,6 +19,7 @@ from blunderchess import engine, profile
 from blunderchess import puzzles as puzzle_mod
 from blunderchess import search as search_mod
 from blunderchess.blunders import to_cp
+from blunderchess.bot import PlayerBot, bot_move, build_player_bot, replay_player_bot
 from blunderchess.chessview import san_line, side_to_move
 
 MAX_K = 50
@@ -456,3 +457,49 @@ def recent_blunders(conn: sqlite3.Connection, limit: int = 6) -> list[dict]:
         }
         for row in rows
     ]
+
+
+# --------------------------------------------------------------------------- #
+# player replica bot (M7)
+# --------------------------------------------------------------------------- #
+
+def get_player_bot(conn: sqlite3.Connection, player: str):
+    """The replica bot for a player, derived from their own games."""
+    return build_player_bot(conn, player)
+
+
+def best_move_uci(
+    conn: sqlite3.Connection, fen: str, depth: int = 16, multipv: int = 3
+) -> str:
+    """The engine's top move for the side to move, as a UCI string."""
+    analysis = engine.analyse(
+        conn, fen, depth=depth, multipv=multipv
+    )
+    line = analysis.best
+    if line is None or not line.uci:
+        raise LookupError(f"engine returned no line for {fen}")
+    return line.uci
+
+
+def play_as_player(
+    conn: sqlite3.Connection,
+    player: str,
+    fen: str,
+    best_move_override: str | None = None,
+) -> dict:
+    """The move the player-replica bot plays at a position."""
+    bot = build_player_bot(conn, player)
+    board = _board(fen)
+    if best_move_override is not None:
+        move = chess.Move.from_uci(best_move_override)
+        if move not in board.legal_moves:
+            raise ValueError(f"illegal move: {best_move_override}")
+    else:
+        move = bot_move(bot, board, lambda f: best_move_uci(conn, f))
+    return {
+        "player": player,
+        "fen": board.fen(),
+        "side_to_move": side_to_move(board.fen()),
+        "uci": move.uci(),
+        "san": board.san(move),
+    }

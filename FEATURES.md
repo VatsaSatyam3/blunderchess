@@ -33,7 +33,7 @@ Every feature below is plumbing for that sentence.
 | F8 | Weakness report | "what are my top 3 weaknesses?" | **shipped (v1)** | M4 | — |
 | F9 | Drill loop / MCP server | "turn that blunder into a drill" | **shipped (v1)** | M5 | deterministic tools, no model in the loop |
 | F10 | Web app | "let a friend try it" | **shipped (v1)** | M6 | public deploy via Render Blueprint |
-| F11 | Player replica bot | "make a bot that plays like this player" | **research** | M7 | training data volume |
+| F11 | Player replica bot | "make a bot that plays like this player" | **shipped (v1)** | M7 | move agreement metric pending held-out games |
 
 ---
 
@@ -357,6 +357,30 @@ rating-band bot with extra steps. Measure before claiming.
 - Public games only.
 - Don't deploy it as a bot on Lichess/Chess.com under someone else's name —
   that's a ToS problem regardless of intent.
+
+### Shipped in M7 (v1): the style recipe
+
+The policy net and the Maia baseline were never required. The shipped replica
+is the cheap hybrid of the three ideas above, made deterministic:
+
+1. **Opening book** — the player's own plies, keyed by the normalised FEN before
+   the move (transpositions collapse).
+2. **Error injection** — at positions where the player blundered (kind
+   `blunder`/`mistake`), play the move they actually played.
+3. **Departure** — positions outside the book play the engine's best move.
+
+```bash
+python3 scripts/bot.py --player SpartanV333 --game 33f3c171e89592ee
+python3 scripts/bot.py --player SpartanV333 --fen "<fen>" --count 3
+```
+
+- `--game` replays one of the player's real games through `bot_move` and reports
+  move agreement plus how many blunders the bot replayed.
+- `--fen` + `--count` plays the bot against Stockfish (bot moves as the side to
+  move, engine as the opponent).
+
+**Still open from the original M7 plan:** the policy net and the move-agreement
+benchmark (replica vs Maia-at-band baseline on held-out games).
 
 ---
 

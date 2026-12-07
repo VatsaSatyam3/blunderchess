@@ -94,6 +94,7 @@ class TestToolList(McpCase):
                 "list_puzzles",
                 "check_move",
                 "get_progress",
+                "play_as_player",
             },
         )
         for tool in tools:
@@ -131,6 +132,25 @@ class TestToolCalls(McpCase):
         stats = service.get_progress(self.conn)
         self.assertEqual(stats["attempts"], 1)
         self.assertEqual(stats["solved"], 1)
+
+    def test_play_as_player_moves_the_style_bot(self):
+        result = call(
+            self.conn,
+            "tools/call",
+            {
+                "name": "play_as_player",
+                "arguments": {
+                    "player": "Me",
+                    "fen": (
+                        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+                    ),
+                },
+            },
+        )
+        self.assertNotIn("error", result)
+        payload = json.loads(result["result"]["content"][0]["text"])
+        self.assertEqual(payload["uci"], "e2e4")
+        self.assertEqual(payload["san"], "e4")
 
     def test_next_puzzle_does_not_contain_the_solution(self):
         result = call(

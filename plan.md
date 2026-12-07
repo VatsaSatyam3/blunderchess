@@ -72,6 +72,7 @@ flowchart TB
 | M4 | Player model ✅ | Motifs + cost-weighted profile; it names your top weaknesses from 555 labelled moves |
 | M5 | Drill agent + puzzle factory + MCP | ✅ 21 engine-verified puzzles (10% yield), drill loop, 7 MCP tools |
 | M6 | Web app + deploy | ✅ FastAPI + Jinja app, eval dashboard, Docker Space; deploy needs a Hugging Face write token |
+| M7 | Player replica bot | ✅ style recipe shipped (`bot.py`, `scripts/bot.py`); policy net + agreement benchmark pending |
 | M7 | Player replica bot | Upload a player's games, get a bot that opens like them and errs like them; move-agreement beats a rating-band baseline on held-out games |
 
 ## Curriculum mapping
@@ -185,8 +186,8 @@ database and PGNs stay out of Git. Browser verification: dashboard renders 7
 boards, drill loads a puzzle and rejects an illegal move without recording it,
 keyword search returns 8 hits in 0.00s.
 
-Next: complete the public deploy (needs a Hugging Face write token). The player
-replica bot (M7) remains in `FEATURES.md`.
+Next: M7 completion — move-agreement benchmark on held-out games, then MCP
+tool for the bot, then the M7 public demo.
 
 M6 live: the web app is deployed on Render free (512 MB) and serving at
 https://blunderchess.onrender.com. `render.yaml` pulls the demo database from the

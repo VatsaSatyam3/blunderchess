@@ -32,7 +32,8 @@ INSTRUCTIONS = (
     "Stockfish is the only authority on moves: use analyze_position and "
     "check_move, never invent a move or a score. Use search_blunders and "
     "get_weaknesses to review history, and next_puzzle + check_move to drill. "
-    "Puzzle responses never contain the solution."
+    "Puzzle responses never contain the solution. Use play_as_player to move "
+    "as one of the stored players through the style replica."
 )
 
 TOOLS = [
@@ -194,6 +195,31 @@ TOOLS = [
         },
         "annotations": {"readOnlyHint": True},
         "handler": lambda conn, args: service.get_progress(conn),
+    },
+    {
+        "name": "play_as_player",
+        "description": (
+            "Play a move as a stored player through the style replica: their "
+            "opening book, their blunders, or the engine's best move. Returns "
+            "the move the bot would make, never an invented move."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "player": {"type": "string"},
+                "fen": {"type": "string"},
+                "best_move": {
+                    "type": "string",
+                    "description": "Optional move override (UCI) for testing.",
+                },
+            },
+            "required": ["player", "fen"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True},
+        "handler": lambda conn, args: service.play_as_player(
+            conn, args["player"], args["fen"], args.get("best_move")
+        ),
     },
 ]
 

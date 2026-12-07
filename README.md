@@ -239,6 +239,19 @@ instance cannot hold torch, search says so and falls back to BM25 instead of
 crashing. `Dockerfile` + `scripts/deploy_space.py` remain for a Hugging Face
 PRO Space or any Docker host.
 
+## The player-replica bot (M7)
+
+```bash
+python3 scripts/bot.py --player SpartanV333 --game 33f3c171e89592ee
+python3 scripts/bot.py --player SpartanV333 --fen "<fen>" --count 3
+```
+
+The bot is a deterministic recipe over the player's own history: opening book
+(entries keyed by normalised FEN before the move), error injection (play the
+blunder move at positions where they erred), and engine-best departure
+elsewhere. `scripts/bot.py` can replay a real game or play the bot against
+Stockfish.
+
 ## Use it from an agent (MCP)
 
 `scripts/mcp_server.py` is a dependency-free MCP server over stdio. It exposes
@@ -248,11 +261,12 @@ the same service layer as the CLIs, so a terminal and an agent never disagree:
 |---|---|
 | `analyze_position` | Stockfish's ranked lines for a FEN |
 | `search_blunders` | BM25 + embedding search over your mistakes |
-| `get_weaknesses` | Cost-weighted motifs, phases, openings, colours |
+| `get_weaknesses` | Cost-weighted weakness profile |
 | `next_puzzle` | An unsolved puzzle — never with its solution |
 | `list_puzzles` | Catalogue without solutions |
 | `check_move` | Verify a move and record the attempt |
 | `get_progress` | Solved count, accuracy, remaining puzzles |
+| `play_as_player` | Move as a stored player through the style replica |
 
 The server is already registered in [`opencode.jsonc`](opencode.jsonc). To use
 it elsewhere:
@@ -273,7 +287,8 @@ it elsewhere:
 Two rules keep it honest: Stockfish is the only authority on moves, and puzzle
 responses never include the solution unless the move was correct or `reveal`
 was explicitly requested. `get_progress` is read from `drill_attempts`, so an
-agent session and a terminal session share one history.
+agent session and a terminal session share one history. `play_as_player` never
+invents: it picks from the player's book, blunders, or the engine.
 
 ## Data model (M0)
 
