@@ -17,7 +17,12 @@ sys.path.insert(0, str(ROOT / "src"))
 import chess  # noqa: E402
 
 from blunderchess import service  # noqa: E402
-from blunderchess.bot import PlayerBot, bot_move, build_player_bot  # noqa: E402
+from blunderchess.bot import (  # noqa: E402
+    PlayerBot,
+    bot_move,
+    build_player_bot,
+    explain_move,
+)
 from blunderchess.db import init_db  # noqa: E402
 
 PLAYER = "SpartanV333"
@@ -103,6 +108,23 @@ class BotCase(unittest.TestCase):
 
         with self.assertRaises(LookupError):
             service.replay_player_bot(self.conn, bot, "nope", best)
+
+    def test_explain_move_names_the_rule_that_chose_the_move(self):
+        bot = service.get_player_bot(self.conn, PLAYER)
+
+        def best(fen: str) -> str:
+            return "e2e4"
+
+        start = chess.Board(START_FEN)
+        move, source = explain_move(bot, start, best)
+        self.assertEqual(source, "blunder")
+        self.assertEqual(move.uci(), "a2a4")
+
+        unknown = chess.Board(
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+        )
+        _move, source = explain_move(bot, unknown, lambda fen: "e7e5")
+        self.assertEqual(source, "engine")
 
 
 if __name__ == "__main__":

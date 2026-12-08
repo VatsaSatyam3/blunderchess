@@ -252,6 +252,16 @@ blunder move at positions where they erred), and engine-best departure
 elsewhere. `scripts/bot.py` can replay a real game or play the bot against
 Stockfish.
 
+The same replica is playable in the app at **[/bot](https://blunderchess.onrender.com/bot)**:
+pick a player, take White or Black, and each move is labelled with the rule
+that chose it — `book`, `blunder`, or `engine`. The page is stateless: the
+browser sends a FEN and a move, the server answers with a new FEN and the
+replica's reply, so no chess rules live in JavaScript.
+
+One honest caveat: replaying a game the player *already played* scores high
+agreement (0.97 on game `33f3c171e89592ee`) because the book is that game. The
+move-agreement benchmark that matters is held-out games, and that is still open.
+
 ## Use it from an agent (MCP)
 
 `scripts/mcp_server.py` is a dependency-free MCP server over stdio. It exposes

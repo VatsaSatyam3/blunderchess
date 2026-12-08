@@ -14,12 +14,19 @@ import sqlite3
 from dataclasses import asdict
 
 import chess
+import chess.engine
 
 from blunderchess import engine, profile
 from blunderchess import puzzles as puzzle_mod
 from blunderchess import search as search_mod
 from blunderchess.blunders import to_cp
-from blunderchess.bot import PlayerBot, bot_move, build_player_bot, replay_player_bot
+from blunderchess.bot import (
+    PlayerBot,
+    bot_move,
+    build_player_bot,
+    explain_move,
+    replay_player_bot,
+)
 from blunderchess.chessview import san_line, side_to_move
 
 MAX_K = 50
@@ -503,3 +510,198 @@ def play_as_player(
         "uci": move.uci(),
         "san": board.san(move),
     }
+
+
+def list_players(conn: sqlite3.Connection, limit: int = 12) -> list[dict]:
+    """Players in the corpus, busiest first. This is how a UI offers a choice."""
+    rows = conn.execute(
+        """
+        WITH names AS (
+            SELECT white AS name, white_elo AS elo FROM games
+            WHERE white IS NOT NULL AND white <> ''
+            UNION ALL
+            SELECT black AS name, black_elo AS elo FROM games
+            WHERE black IS NOT NULL AND black <> ''
+        )
+        SELECT name, COUNT(*) AS games, AVG(elo) AS rating
+        FROM names GROUP BY name
+        ORDER BY games DESC, name
+        LIMIT ?
+        """,
+        (limit,),
+    ).fetchall()
+    return [
+        {
+            "name": row["name"],
+            "games": row["games"],
+            "rating": round(row["rating"]) if row["rating"] is not None else None,
+        }
+        for row in rows
+    ]
+
+
+START_KEY = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -"
+
+# The replica's book is "the position before each move the player made". Plies
+# store the position *after* a move, so the before-key of ply N is the
+# after-key of ply N-1, and ply 1 starts from the initial position. Counting
+# in SQL keeps the page instant; `build_player_bot` produces the same number.
+_BOOK_SIZE_SQL = """
+WITH start(key) AS (VALUES (?))
+SELECT COUNT(DISTINCT COALESCE(prev.position_key, (SELECT key FROM start))) AS n
+FROM plies p
+JOIN games g ON g.id = p.game_id
+LEFT JOIN plies prev ON prev.game_id = p.game_id AND prev.ply = p.ply - 1
+WHERE (g.white = ? AND p.side = 'w') OR (g.black = ? AND p.side = 'b')
+"""
+
+_BLUNDER_MAP_SIZE_SQL = """
+WITH start(key) AS (VALUES (?))
+SELECT COUNT(DISTINCT COALESCE(prev.position_key, (SELECT key FROM start))) AS n
+FROM blunders b
+JOIN games g ON g.id = b.game_id
+JOIN plies p ON p.game_id = b.game_id AND p.ply = b.ply
+LEFT JOIN plies prev ON prev.game_id = b.game_id AND prev.ply = b.ply - 1
+WHERE b.kind IN ('mistake', 'blunder')
+  AND ((g.white = ? AND p.side = 'w') OR (g.black = ? AND p.side = 'b'))
+"""
+
+
+def player_profile(conn: sqlite3.Connection, player: str) -> dict:
+    """What the replica knows about one player, and how much of it is data."""
+    totals = conn.execute(
+        """
+        SELECT COUNT(*) AS games,
+               AVG(CASE WHEN white = ? THEN white_elo ELSE black_elo END) AS rating
+        FROM games WHERE white = ? OR black = ?
+        """,
+        (player, player, player),
+    ).fetchone()
+    if totals is None or not totals["games"]:
+        raise LookupError(f"no games for {player}")
+
+    kinds = {
+        row["kind"]: row["n"]
+        for row in conn.execute(
+            """
+            SELECT b.kind AS kind, COUNT(*) AS n
+            FROM blunders b
+            JOIN games g ON g.id = b.game_id
+            JOIN plies p ON p.game_id = b.game_id AND p.ply = b.ply
+            WHERE (g.white = ? AND p.side = 'w')
+               OR (g.black = ? AND p.side = 'b')
+            GROUP BY b.kind
+            """,
+            (player, player),
+        )
+    }
+
+    book = conn.execute(
+        _BOOK_SIZE_SQL, (START_KEY, player, player)
+    ).fetchone()
+    blunder_map = conn.execute(
+        _BLUNDER_MAP_SIZE_SQL, (START_KEY, player, player)
+    ).fetchone()
+    return {
+        "player": player,
+        "games": totals["games"],
+        "rating": (
+            round(totals["rating"]) if totals["rating"] is not None else None
+        ),
+        "book_positions": book["n"] if book else 0,
+        "blunder_positions": blunder_map["n"] if blunder_map else 0,
+        "kinds": {
+            "blunder": kinds.get("blunder", 0),
+            "mistake": kinds.get("mistake", 0),
+            "inaccuracy": kinds.get("inaccuracy", 0),
+        },
+    }
+
+
+def _game_status(board: chess.Board) -> str:
+    if board.is_checkmate():
+        return "checkmate"
+    if board.is_stalemate():
+        return "stalemate"
+    if board.is_game_over():
+        return "draw"
+    return "active"
+
+
+def bot_reply(
+    conn: sqlite3.Connection,
+    player: str,
+    fen: str,
+    move: str | None,
+    bot_color: str = "black",
+    depth: int = 14,
+    bot: PlayerBot | None = None,
+) -> dict:
+    """Apply the human's move, then answer with the replica's move.
+
+    `move` is None when the replica has the first move. The position arrives and
+    leaves as a FEN, so the client never has to know chess rules. A missing
+    engine is reported as `bot_stuck`, not an error: the replica has simply run
+    out of the player's known positions.
+    """
+    if bot_color not in ("white", "black"):
+        raise ValueError("bot_color must be white or black")
+    board = _board(fen)
+    turn = "white" if board.turn else "black"
+
+    payload = {
+        "player": player,
+        "bot_color": bot_color,
+        "human": None,
+        "bot": None,
+        "fen": board.fen(),
+        "turn": turn,
+        "status": "active",
+        "message": None,
+    }
+
+    if move:
+        if turn == bot_color:
+            raise ValueError("it is the bot's turn")
+        try:
+            human = chess.Move.from_uci(move.strip())
+        except ValueError as exc:
+            raise ValueError(f"bad move: {move}") from exc
+        if human not in board.legal_moves:
+            raise ValueError(f"illegal move: {move}")
+        human_san = board.san(human)
+        board.push(human)
+        payload["human"] = {"uci": human.uci(), "san": human_san}
+        payload["fen"] = board.fen()
+        payload["turn"] = "white" if board.turn else "black"
+        payload["status"] = _game_status(board)
+        if payload["status"] != "active":
+            return payload
+    elif turn != bot_color:
+        raise ValueError("a move is required")
+
+    bot = bot or build_player_bot(conn, player)
+    try:
+        chosen, source = explain_move(
+            bot, board, lambda f: best_move_uci(conn, f, depth=depth)
+        )
+    except (
+        LookupError,
+        FileNotFoundError,
+        chess.engine.EngineError,
+        OSError,
+    ):
+        payload["status"] = "bot_stuck"
+        payload["message"] = (
+            "The replica left the player's known positions and no engine "
+            "could score this one. Install Stockfish for full play."
+        )
+        return payload
+
+    bot_san = board.san(chosen)
+    board.push(chosen)
+    payload["bot"] = {"uci": chosen.uci(), "san": bot_san, "source": source}
+    payload["fen"] = board.fen()
+    payload["turn"] = "white" if board.turn else "black"
+    payload["status"] = _game_status(board)
+    return payload

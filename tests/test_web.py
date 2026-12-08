@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -22,6 +23,9 @@ from blunderchess.web import create_app  # noqa: E402
 
 FEN = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"
 PUZZLE_ID = "p1test0001"
+START_KEY = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -"
+AFTER_E4_KEY = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -"
+AFTER_E4_E5_KEY = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -"
 
 
 class WebCase(unittest.TestCase):
@@ -36,6 +40,24 @@ class WebCase(unittest.TestCase):
             INSERT INTO games (id, white, black, result, played_on, eco, pgn)
             VALUES ('g1', 'Me', 'Them', '1-0', '2026.01.01', 'C20', '1. e4 e5')
             """
+        )
+        conn.execute(
+            """
+            INSERT INTO positions (key, fen, piece_count, phase) VALUES
+                (?, 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 32, 'opening'),
+                (?, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', 32, 'opening'),
+                (?, 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', 32, 'opening')
+            """,
+            (START_KEY, AFTER_E4_KEY, AFTER_E4_E5_KEY),
+        )
+        conn.execute(
+            """
+            INSERT INTO plies
+                (game_id, ply, move_no, side, san, uci, position_key)
+            VALUES ('g1', 1, 1, 'w', 'e4', 'e2e4', ?),
+                   ('g1', 2, 1, 'b', 'e5', 'e7e5', ?)
+            """,
+            (AFTER_E4_KEY, AFTER_E4_E5_KEY),
         )
         conn.execute(
             """
@@ -278,6 +300,119 @@ class TestSearchApi(WebCase):
         with self.client() as client:
             response = client.get("/blunders?q=endgame&mode=magic")
         self.assertEqual(response.status_code, 200)
+
+
+class TestBotApi(WebCase):
+    def test_bot_page_renders_a_board_and_the_busiest_player(self):
+        with self.client() as client:
+            response = client.get("/bot")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Play the player, not the engine", response.text)
+        self.assertGreaterEqual(response.text.count('class="sq '), 64)
+        self.assertIn("Me", response.text)
+        self.assertIn("bot.js", response.text)
+
+    def test_players_are_listed_busiest_first(self):
+        with self.client() as client:
+            response = client.get("/api/bot/players")
+        payload = response.json()
+        self.assertEqual(payload["players"][0]["name"], "Me")
+        self.assertEqual(payload["players"][0]["games"], 1)
+
+    def test_profile_counts_what_the_replica_knows(self):
+        with self.client() as client:
+            response = client.get("/api/bot/profile", params={"player": "Me"})
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["player"], "Me")
+        self.assertGreaterEqual(payload["book_positions"], 1)
+        self.assertIn("blunder", payload["kinds"])
+
+    def test_start_returns_a_flat_board_for_the_human_side(self):
+        with self.client() as client:
+            response = client.get(
+                "/api/bot/start",
+                params={"player": "Me", "bot_color": "white"},
+            )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(len(payload["board"]["squares"]), 64)
+        self.assertTrue(payload["board"]["flipped"])
+        self.assertEqual(payload["profile"]["book_positions"], 1)
+
+    def test_bot_moves_first_from_its_own_book(self):
+        with self.client() as client:
+            response = client.post(
+                "/api/bot/move",
+                json={
+                    "player": "Me",
+                    "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                    "move": None,
+                    "bot_color": "white",
+                },
+            )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["bot"]["uci"], "e2e4")
+        self.assertEqual(payload["bot"]["source"], "book")
+        self.assertIsNone(payload["human"])
+        self.assertEqual(len(payload["board"]["squares"]), 64)
+
+    def test_human_cannot_move_for_the_bot(self):
+        with self.client() as client:
+            response = client.post(
+                "/api/bot/move",
+                json={
+                    "player": "Me",
+                    "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                    "move": "e2e4",
+                    "bot_color": "white",
+                },
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("bot's turn", response.json()["error"])
+
+    def test_illegal_move_is_rejected_before_the_bot_answers(self):
+        with self.client() as client:
+            response = client.post(
+                "/api/bot/move",
+                json={
+                    "player": "Me",
+                    "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                    "move": "e2e5",
+                    "bot_color": "black",
+                },
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("illegal move", response.json()["error"])
+
+    def test_unknown_player_is_a_json_404(self):
+        with self.client() as client:
+            response = client.get(
+                "/api/bot/profile", params={"player": "Nobody"}
+            )
+        self.assertEqual(response.status_code, 404)
+
+    def test_missing_engine_stops_the_replica_instead_of_raising(self):
+        with mock.patch(
+            "blunderchess.service.best_move_uci",
+            side_effect=LookupError("no line"),
+        ):
+            with self.client() as client:
+                response = client.post(
+                    "/api/bot/move",
+                    json={
+                        "player": "Me",
+                        "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                        "move": "a2a3",
+                        "bot_color": "black",
+                    },
+                )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["status"], "bot_stuck")
+        self.assertIsNone(payload["bot"])
+        self.assertIn("Stockfish", payload["message"])
 
 
 if __name__ == "__main__":

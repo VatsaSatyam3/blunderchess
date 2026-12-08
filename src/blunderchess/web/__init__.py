@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -28,7 +29,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import chess
 
-from blunderchess import service
+from blunderchess import engine, service
+from blunderchess.bot import PlayerBot
 from blunderchess.chessview import board_squares
 from blunderchess.db import DEFAULT_DB, ROOT, connect, init_db
 from blunderchess.search import embedding_status
@@ -44,6 +46,13 @@ MODES = ("hybrid", "keyword", "vector")
 
 class MoveRequest(BaseModel):
     move: str = Field(min_length=1, max_length=16)
+
+
+class BotMoveRequest(BaseModel):
+    player: str = Field(min_length=1, max_length=64)
+    fen: str = Field(min_length=1, max_length=128)
+    move: str | None = Field(default=None, max_length=16)
+    bot_color: str = Field(default="black", pattern="^(white|black)$")
 
 
 def _with_board(payload: dict) -> dict:
@@ -104,6 +113,32 @@ def create_app(
             yield conn
         finally:
             conn.close()
+
+    # Building a replica parses every PGN the player has, so it happens once
+    # per player per process. The bot is immutable data; a new ingest needs a
+    # restart, which is the same rule the engine cache follows. The lock stops
+    # a warm-up thread and a first move from parsing the corpus twice.
+    bot_cache: dict[str, PlayerBot] = {}
+    bot_locks: dict[str, threading.Lock] = {}
+
+    def player_bot(player: str) -> PlayerBot:
+        if player in bot_cache:
+            return bot_cache[player]
+        lock = bot_locks.setdefault(player, threading.Lock())
+        with lock:
+            if player not in bot_cache:
+                conn = connect(app.state.db_path)
+                try:
+                    bot_cache[player] = service.get_player_bot(conn, player)
+                finally:
+                    conn.close()
+        return bot_cache[player]
+
+    def warm_player_bot(player: str) -> None:
+        try:
+            player_bot(player)
+        except Exception:  # warm-up is best effort, never a page failure
+            pass
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException):
@@ -241,6 +276,36 @@ def create_app(
             },
         )
 
+    @app.get("/bot", response_class=HTMLResponse)
+    def bot_page(
+        request: Request,
+        player: str = "",
+        conn: sqlite3.Connection = Depends(get_db),
+    ):
+        players = service.list_players(conn, limit=12)
+        chosen = player.strip() or (players[0]["name"] if players else "")
+        profile, error = None, None
+        if chosen:
+            try:
+                profile = service.player_profile(conn, chosen)
+            except LookupError as exc:
+                error = str(exc)
+        engine_ready = engine.find_engine() is not None
+        return templates.TemplateResponse(
+            request,
+            "bot.html",
+            {
+                "players": players,
+                "player": chosen,
+                "profile": profile,
+                "error": error,
+                "engine_ready": engine_ready,
+                "bot_color": "black",
+                "start_board": board_squares(chess.Board().fen(), flip=False),
+                "stats": service.get_stats(conn),
+            },
+        )
+
     @app.get("/eval", response_class=HTMLResponse)
     def evaluation_page(
         request: Request, conn: sqlite3.Connection = Depends(get_db)
@@ -357,6 +422,68 @@ def create_app(
             return service.get_weaknesses(conn, user=user, top=top)
         except ValueError as exc:
             _raise(exc)
+
+    @app.get("/api/bot/players")
+    def api_bot_players(
+        limit: int = Query(12, ge=1, le=50),
+        conn: sqlite3.Connection = Depends(get_db),
+    ):
+        return {"players": service.list_players(conn, limit=limit)}
+
+    @app.get("/api/bot/profile")
+    def api_bot_profile(
+        player: str, conn: sqlite3.Connection = Depends(get_db)
+    ):
+        try:
+            return service.player_profile(conn, player)
+        except LookupError as exc:
+            _raise(exc)
+
+    @app.get("/api/bot/start")
+    def api_bot_start(
+        player: str,
+        bot_color: str = Query("black", pattern="^(white|black)$"),
+        conn: sqlite3.Connection = Depends(get_db),
+    ):
+        try:
+            profile = service.player_profile(conn, player)
+        except LookupError as exc:
+            _raise(exc)
+        board = chess.Board()
+        threading.Thread(
+            target=warm_player_bot, args=(player,), daemon=True
+        ).start()
+        return {
+            "player": player,
+            "bot_color": bot_color,
+            "fen": board.fen(),
+            "turn": "white",
+            "status": "active",
+            "bot": None,
+            "human": None,
+            "profile": profile,
+            "board": board_squares(board.fen(), flip=(bot_color == "white")),
+        }
+
+    @app.post("/api/bot/move")
+    def api_bot_move(
+        body: BotMoveRequest, conn: sqlite3.Connection = Depends(get_db)
+    ):
+        try:
+            payload = service.bot_reply(
+                conn,
+                body.player,
+                body.fen,
+                body.move,
+                bot_color=body.bot_color,
+                bot=player_bot(body.player),
+            )
+        except (ValueError, LookupError) as exc:
+            _raise(exc)
+        payload["board"] = board_squares(
+            payload["fen"], flip=(body.bot_color == "white")
+        )
+        return payload
 
     @app.get("/healthz")
     def health():

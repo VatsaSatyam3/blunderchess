@@ -75,45 +75,50 @@ def build_player_bot(conn: sqlite3.Connection, player: str) -> PlayerBot:
 
     book: dict[str, str] = {}
     blunder_moves: dict[str, dict] = {}
+    histories: dict[str, list[tuple[str, str, str]]] = {}
+
     for game_row in games:
         game = chess.pgn.read_game(io.StringIO(game_row["pgn"]))
         if game is None:
             continue
-        for side, uci, key in _history(game):
-            if side == ("w" if game_row["white"] == player else "b"):
+        history = _history(game)
+        histories[game_row["id"]] = history
+        player_side = "w" if game_row["white"] == player else "b"
+        for side, uci, key in history:
+            if side == player_side:
                 book[key] = uci
-        for blunder in conn.execute(
-            """
-            SELECT b.game_id AS game_id, b.ply AS ply, b.kind AS kind, b.cost AS cost,
-                   b.san AS san, b.uci AS uci, b.best_uci AS best_uci, b.phase AS phase,
-                   g.white AS white, g.black AS black
-            FROM blunders b
-            JOIN games g ON g.id = b.game_id
-            WHERE g.white = ? OR g.black = ?
-            """,
-            (player, player),
-        ):
-            game_blunder = blunder
-            history = _history(game)
-            if blunder["ply"] > len(history):
-                continue
-            side, uci, key = history[blunder["ply"] - 1]
-            mover_is_player = (
-                (side == "w" and game_row["white"] == player)
-                or (side == "b" and game_row["black"] == player)
-            )
-            if not mover_is_player:
-                continue
-            blunder_moves[key] = {
-                "game_id": blunder["game_id"],
-                "ply": blunder["ply"],
-                "kind": game_blunder["kind"],
-                "cost": game_blunder["cost"],
-                "san": game_blunder["san"],
-                "uci": game_blunder["uci"],
-                "best_uci": game_blunder["best_uci"],
-                "phase": game_blunder["phase"],
-            }
+
+    # One query for every flag, then map each to the position before the move.
+    for blunder in conn.execute(
+        """
+        SELECT b.game_id AS game_id, b.ply AS ply, b.kind AS kind, b.cost AS cost,
+               b.san AS san, b.uci AS uci, b.best_uci AS best_uci, b.phase AS phase,
+               g.white AS white, g.black AS black
+        FROM blunders b
+        JOIN games g ON g.id = b.game_id
+        WHERE g.white = ? OR g.black = ?
+        """,
+        (player, player),
+    ):
+        if blunder["kind"] not in ("mistake", "blunder"):
+            continue
+        history = histories.get(blunder["game_id"])
+        if not history or blunder["ply"] > len(history):
+            continue
+        side, _uci, key = history[blunder["ply"] - 1]
+        player_side = "w" if blunder["white"] == player else "b"
+        if side != player_side:
+            continue
+        blunder_moves[key] = {
+            "game_id": blunder["game_id"],
+            "ply": blunder["ply"],
+            "kind": blunder["kind"],
+            "cost": blunder["cost"],
+            "san": blunder["san"],
+            "uci": blunder["uci"],
+            "best_uci": blunder["best_uci"],
+            "phase": blunder["phase"],
+        }
 
     return PlayerBot(
         player=player,
@@ -124,22 +129,35 @@ def build_player_bot(conn: sqlite3.Connection, player: str) -> PlayerBot:
     )
 
 
-def bot_move(bot: PlayerBot, board: chess.Board, best_move_fn) -> chess.Move:
-    """The move the bot plays at `board`.
+def explain_move(
+    bot: PlayerBot, board: chess.Board, best_move_fn
+) -> tuple[chess.Move, str]:
+    """The move the bot plays, plus which rule chose it.
 
-    `best_move_fn(fen) -> uci` is injectable so tests never need the engine.
+    The source is one of `"blunder"` (error injection), `"book"` (their own
+    repertoire) or `"engine"` (departure). Naming the rule is what lets the UI
+    show why a move looks like the player instead of asserting it.
     """
     key = fen_key(board.fen())
     known = bot.blunder_moves.get(key)
     if known is not None and known["uci"]:
         move = chess.Move.from_uci(known["uci"])
         if move in board.legal_moves:
-            return move
+            return move, "blunder"
     if key in bot.book:
         move = chess.Move.from_uci(bot.book[key])
         if move in board.legal_moves:
-            return move
-    return chess.Move.from_uci(best_move_fn(board.fen()))
+            return move, "book"
+    return chess.Move.from_uci(best_move_fn(board.fen())), "engine"
+
+
+def bot_move(bot: PlayerBot, board: chess.Board, best_move_fn) -> chess.Move:
+    """The move the bot plays at `board`.
+
+    `best_move_fn(fen) -> uci` is injectable so tests never need the engine.
+    """
+    move, _source = explain_move(bot, board, best_move_fn)
+    return move
 
 
 def replay_player_bot(

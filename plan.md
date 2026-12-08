@@ -71,9 +71,8 @@ flowchart TB
 | **M3** | Blunder RAG ✅ | Hybrid search + reranking + eval set; hit@10 0.95, small-set recall@10 0.84 |
 | M4 | Player model ✅ | Motifs + cost-weighted profile; it names your top weaknesses from 555 labelled moves |
 | M5 | Drill agent + puzzle factory + MCP | ✅ 21 engine-verified puzzles (10% yield), drill loop, 7 MCP tools |
-| M6 | Web app + deploy | ✅ FastAPI + Jinja app, eval dashboard, Docker Space; deploy needs a Hugging Face write token |
-| M7 | Player replica bot | ✅ style recipe shipped (`bot.py`, `scripts/bot.py`); policy net + agreement benchmark pending |
-| M7 | Player replica bot | Upload a player's games, get a bot that opens like them and errs like them; move-agreement beats a rating-band baseline on held-out games |
+| M6 | Web app + deploy | ✅ FastAPI + Jinja app, eval dashboard, live on Render free |
+| M7 | Player replica bot | ✅ style recipe in CLI, MCP and the web `/bot` page; policy net + held-out agreement benchmark pending |
 
 ## Curriculum mapping
 
@@ -186,8 +185,26 @@ database and PGNs stay out of Git. Browser verification: dashboard renders 7
 boards, drill loads a puzzle and rejects an illegal move without recording it,
 keyword search returns 8 hits in 0.00s.
 
-Next: M7 completion — move-agreement benchmark on held-out games, then MCP
-tool for the bot, then the M7 public demo.
+Next: M7 completion — the held-out move-agreement benchmark (replica vs
+Maia-at-band), then the remaining polish.
+
+M7 surfaced two real bugs worth recording:
+
+1. `_history` stored the start board by reference and then mutated it, so every
+   key was the end position. Fixed by copying before the push.
+2. `build_player_bot` re-queried every blunder inside the per-game loop, parsing
+   each PGN once per blunder — O(games × blunders). A 40-ply replay took over
+   ten minutes; it now builds in ~8s and the same replay finishes in 8.4s.
+
+The M7 web surface shipped as `/bot`: a stateless `POST /api/bot/move` takes a FEN
+and a human move, answers with a new FEN and the replica's move tagged
+`book`/`blunder`/`engine`. The profile counts book positions in SQL (0.14s on the
+766-game corpus) so the page loads instantly; the replica is built once per
+process and warmed by a background thread on `/api/bot/start`.
+
+Replay `33f3c171e89592ee`: 29 moves checked, agreement 0.97, 0 blunders replayed
+(that game has no mistake/blunder flags). High agreement is expected — the book
+is the game. Held-out games are the honest test.
 
 M6 live: the web app is deployed on Render free (512 MB) and serving at
 https://blunderchess.onrender.com. `render.yaml` pulls the demo database from the

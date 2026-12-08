@@ -379,8 +379,17 @@ python3 scripts/bot.py --player SpartanV333 --fen "<fen>" --count 3
 - `--fen` + `--count` plays the bot against Stockfish (bot moves as the side to
   move, engine as the opponent).
 
-**Still open from the original M7 plan:** the policy net and the move-agreement
-benchmark (replica vs Maia-at-band baseline on held-out games).
+The same recipe runs in the web app at `/bot`: choose a player, take White or
+Black, and click moves. The API is stateless — `POST /api/bot/move` takes a FEN
+and one move and returns the new FEN plus the replica's reply, tagged `book`,
+`blunder` or `engine`. The page loads instantly because the profile counts book
+positions in SQL; the replica itself is built once per process (and warmed in a
+background thread on `/api/bot/start`).
+
+**Replay agreement is not a score to brag about.** Replaying a game the player
+already played gives ~0.97 because the book *is* that game. The benchmark that
+means something is held-out games, and it is still open, along with the policy
+net and the Maia-at-band baseline.
 
 ---
 

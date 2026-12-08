@@ -236,6 +236,25 @@ select { cursor: pointer; }
 .progress-block { margin-top: 2px; }
 .rule { border-top: 1px solid var(--line-soft); padding-top: 14px; margin: 0; }
 
+/* ----------------------------------------------------------------- bot */
+.bot-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 0; }
+.bot-stats div { background: var(--panel-2); border: 1px solid var(--line-soft); border-radius: 10px; padding: 10px 12px; }
+.bot-stats dt { font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.bot-stats dd { margin: 2px 0 0; font-family: var(--mono); font-size: 1rem; color: var(--accent-2); }
+.move-log-block { display: flex; flex-direction: column; gap: 8px; }
+.move-log {
+  list-style: none; margin: 0; padding: 10px 12px; max-height: 220px; overflow-y: auto;
+  background: var(--panel-2); border: 1px solid var(--line-soft); border-radius: 10px;
+  font-family: var(--mono); font-size: 0.9rem;
+}
+.move-log li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.move-no { color: var(--muted); min-width: 24px; }
+.move-san { padding: 1px 4px; border-radius: 4px; }
+.move-san.black { color: var(--blue); }
+.badge.source-book { color: var(--green); background: rgba(120, 211, 159, 0.1); border-color: rgba(120, 211, 159, 0.3); }
+.badge.source-blunder { color: var(--red); background: rgba(238, 125, 125, 0.1); border-color: rgba(238, 125, 125, 0.3); }
+.badge.source-engine { color: var(--blue); background: rgba(132, 185, 232, 0.1); border-color: rgba(132, 185, 232, 0.3); }
+
 .result { border-radius: 12px; padding: 14px 16px; border: 1px solid var(--line); background: var(--panel-2); }
 .result.ok { border-color: rgba(120, 211, 159, 0.4); background: rgba(120, 211, 159, 0.08); }
 .result.bad { border-color: rgba(238, 125, 125, 0.4); background: rgba(238, 125, 125, 0.07); }

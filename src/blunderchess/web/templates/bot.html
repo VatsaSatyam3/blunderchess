@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% from "_macros.html" import board %}
+{% block title %}Play the player — BlunderChess{% endblock %}
+
+{% block body %}
+<section class="wrap page-head">
+  <div>
+    <p class="eyebrow">Player replica · M7</p>
+    <h1>Play the player, not the engine.</h1>
+    <p class="lede small">
+      Their opening book, their actual blunders, and Stockfish only once they
+      leave their own repertoire. Every move is labelled with the rule that
+      chose it.
+    </p>
+  </div>
+  <div class="filters">
+    <label>Player
+      <select id="bot-player">
+        {% for p in players %}
+        <option value="{{ p.name }}" {{ 'selected' if p.name == player else '' }}>{{ p.name }} · {{ p.games }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>You play
+      <select id="bot-color">
+        <option value="black" selected>White</option>
+        <option value="white">Black</option>
+      </select>
+    </label>
+  </div>
+</section>
+
+<section class="wrap drill-grid">
+  <div class="panel board-panel">
+    {{ board(start_board, id='bot-board', interactive=true) }}
+    <div class="board-foot">
+      <span id="turn-label" class="pill">White to move</span>
+      <span id="selection-label" class="muted small">select a piece</span>
+    </div>
+  </div>
+
+  <aside class="panel drill-side">
+    <div class="puzzle-head">
+      <p class="eyebrow" id="bot-meta">style replica</p>
+      <h2 id="bot-name">{{ player or 'no player' }}</h2>
+      <p class="muted small" id="bot-sub">
+        {% if profile %}
+          {{ profile.games }} games · {{ profile.book_positions }} book positions ·
+          {{ profile.blunder_positions }} remembered mistakes
+        {% else %}
+          {{ error or 'pick a player' }}
+        {% endif %}
+      </p>
+    </div>
+
+    <dl class="bot-stats" id="bot-stats">
+      <div><dt>Rating</dt><dd>{{ profile.rating if profile and profile.rating else '—' }}</dd></div>
+      <div><dt>Games</dt><dd>{{ profile.games if profile else '—' }}</dd></div>
+      <div><dt>Book</dt><dd>{{ profile.book_positions if profile else '—' }}</dd></div>
+      <div><dt>Blunder map</dt><dd>{{ profile.blunder_positions if profile else '—' }}</dd></div>
+    </dl>
+
+    <div id="result" class="result" hidden>
+      <p id="result-title" class="result-title"></p>
+      <p id="result-message" class="result-message"></p>
+    </div>
+
+    <div class="move-log-block">
+      <div class="bar-head">
+        <span>Moves</span>
+        <span id="move-count" class="muted small">0</span>
+      </div>
+      <ol id="move-log" class="move-log"></ol>
+    </div>
+
+    <div class="action-row">
+      <button id="new-game" class="btn ghost">New game</button>
+      <button id="undo" class="btn ghost" disabled>Undo</button>
+    </div>
+
+    <p class="muted small rule">
+      No model chooses a move. The replica replays the player's own book,
+      repeats a stored blunder, or asks Stockfish — and the badge says which.
+    </p>
+
+    <p class="degraded-note" id="engine-note" {% if engine_ready %}hidden{% endif %}>
+      No Stockfish binary on this host. Outside the book the replica asks the
+      Lichess cloud, and stops with a note if that position is not cached.
+    </p>
+  </aside>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', path='bot.js') }}" defer></script>
+{% endblock %}
